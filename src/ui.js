@@ -10,6 +10,17 @@
   function fmt(n) { return (n >= 0 ? '+' : '') + Math.round(n).toLocaleString('zh-CN'); }
   function num(n) { return Math.round(n).toLocaleString('zh-CN'); }
   function esc(s) { return String(s).replace(/[&<>"]/g, ''); }
+  var TIER_NAMES = { 1:'枢纽', 2:'一般站', 3:'小站' };
+  var TIER_NOTES = { 1:'枢纽：产量高、库存上限大', 2:'一般站：产量中等', 3:'小站：产量较低' };
+  function tierOf(s) { return TIER_NAMES[s && s.tier] ? s.tier : 3; }
+  function tierBadge(tier) {
+    var t = TIER_NAMES[tier] ? tier : 3;
+    return '<span class="tier-badge tier-' + t + '">' + TIER_NAMES[t] + '</span>';
+  }
+  function tierBar(tier) {
+    var t = TIER_NAMES[tier] ? tier : 3;
+    return '<span class="tier-bar tier-' + t + '" aria-hidden="true"></span>';
+  }
   function termText(due, month) {
     var n = due - month;
     return n <= 0 ? '本月到期' : '剩 ' + n + ' 月';
@@ -258,21 +269,24 @@
     el('owned-stations-list').innerHTML = st.cities.map(function (id) {
       var s = G.station(id);
       var needs = s.demands.map(function (d) { return N.cargo[d.cargo].short + d.qty; }).join(' · ');
+      var tier = tierOf(s);
       return '<div class="shop-item station-row" data-station-id="' + id + '" title="点击查看详情并定位">' +
         cargoIcon(s.produce) +
         '<div class="name">' + esc(s.name) + '<span class="sub">' +
         s.stock + '/' + s.stockCap + ' · 每月 +' + s.rate + (needs ? ' · 需 ' + esc(needs) : '') +
-        '</span></div>' + (id === st.home ? '<span class="dim">基地</span>' : '') + '</div>';
+        '</span></div>' + tierBar(tier) + tierBadge(tier) +
+        (id === st.home ? '<span class="dim">基地</span>' : '') + '</div>';
     }).join('');
   }
 
   function renderShop(st) {
-    var list = G.byDirection(G.cityCandidates(), 2);
+    var list = G.cityCandidates(); // 已按方位收敛且配对城优先，不再二次排序
     el('city-shop').innerHTML = list.length ? list.map(function (c) {
       return '<div class="shop-item" data-focus-city="' + c.id + '" title="点击在地图上定位">' +
         cargoIcon(c.produce) + '<div class="name">' + esc(c.name) +
-        '<span class="sub">' + esc(c.dir) + ' · 与 ' + esc(c.from) + ' 线路相邻 ' + c.km + ' km · 库存 ' +
-        c.stock + '</span></div>' +
+        '<span class="sub">产 ' + esc(N.cargo[c.produce].name) + ' ' + c.stock + '/' + c.stockCap +
+        ' · 需 ' + cargoIcon(c.demand.cargo) + esc(N.cargo[c.demand.cargo].name) + ' ×' + c.demand.qty +
+        '</span></div>' + tierBar(c.tier) + tierBadge(c.tier) +
         '<button class="buy" data-city="' + c.id + '"' + (st.cash >= c.price ? '' : ' disabled') + '>' +
         num(c.price) + '</button></div>';
     }).join('') : '<span class="empty">暂无线路相邻的可购买站点</span>';
@@ -340,16 +354,20 @@
       var cargo = N.cargo[s.produce];
       var unlocked = G.stationAvailable(id);
       var cand = unlocked ? null : G.cityCandidates().filter(function (c) { return c.id === id; })[0];
-      var html = '<div class="tip-head">' + esc(s.name) + '<span class="dim">TIER ' + s.tier + '</span></div>';
+      var tier = tierOf(s);
+      var html = '<div class="tip-head"><span class="tip-name">' + esc(s.name) + '</span>' + tierBadge(tier) + '</div>' +
+        '<div class="tip-tier-note">' + TIER_NOTES[tier] + '</div>';
       html += '<div class="tip-row">' + cargoIcon(s.produce) + (cargo ? esc(cargo.name) : '无产出') +
         ' · 库存 ' + s.stock + '/' + s.stockCap + ' · 每月 +' + s.rate + '</div>';
-      html += '<div class="tip-label">需求 ' + s.demands.length + '/2</div>';
+      var preview = cand ? cand.demand : null;
+      html += '<div class="tip-label">需求 ' + (s.demands.length || (preview ? 1 : 0)) + '/2</div>';
       html += s.demands.length ? s.demands.map(function (d) {
         return '<div class="tip-row">' + cargoIcon(d.cargo) + '需 ' + esc(N.cargo[d.cargo].name) + ' ×' + d.qty +
           ' · ' + termText(d.due, st.month) + ' · +' + num(d.reward) + '</div>';
-      }).join('') : '<div class="dim">暂无需求</div>';
-      if (cand) html += '<div class="tip-foot">可解锁 · ' + esc(cand.dir) + ' · 与 ' + esc(cand.from) +
-        ' 线路相邻 ' + cand.km + ' km · +' + num(cand.price) + '</div>';
+      }).join('') : (preview ?
+        '<div class="tip-row">' + cargoIcon(preview.cargo) + '需 ' + esc(N.cargo[preview.cargo].name) +
+          ' ×' + preview.qty + ' · 买下后生效</div>' : '<div class="dim">暂无需求</div>');
+      if (cand) html += '<div class="tip-foot">可解锁 · ' + num(cand.price) + ' · 与 ' + esc(cand.from) + ' 线路相邻</div>';
       box.innerHTML = html;
       box.classList.remove('hidden');
     }

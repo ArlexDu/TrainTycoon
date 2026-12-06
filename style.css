@@ -117,6 +117,16 @@ input[type=range]{width:100%;margin:0 0 12px;accent-color:var(--accent);height:1
 .shop-item.owned{border-color:var(--accent2)}
 .shop-item.owned .buy{background:transparent;border-color:var(--accent2);color:var(--accent2)}
 .shop-item .del{background:none;border:none;color:var(--red);font-size:13px;padding:0 3px}
+/* 城市等级：紫系专用通道，2px 竖条 + 中文方块徽章，静态信息标记 */
+.shop-item{position:relative}
+.tier-1{--tier-main:#c9a2ff;--tier-light:#e4ccff;--tier-dark:#7d5bb5}
+.tier-2{--tier-main:#9a72d4;--tier-light:#c39ae8;--tier-dark:#634a94}
+.tier-3{--tier-main:#6d54a0;--tier-light:#8f74bd;--tier-dark:#493575}
+.tier-bar{position:absolute;left:0;top:0;bottom:0;width:2px;background:var(--tier-light);pointer-events:none}
+.tier-badge{display:inline-block;flex:none;font:normal 10px/14px "Microsoft YaHei","PingFang SC",sans-serif;
+  padding:0 4px;border:1px solid var(--tier-light);background:var(--tier-main);color:var(--bg);
+  white-space:nowrap;letter-spacing:0;user-select:none;pointer-events:none}
+.tier-badge.tier-3{background:var(--bg);color:var(--tier-light)}
 .ledger{font-size:11px;line-height:1.75}
 .ledger .l{display:flex;justify-content:space-between}
 .ledger .sep{border-top:1px dashed var(--line);margin:4px 0}
@@ -261,9 +271,13 @@ input[type=range]{width:100%;margin:0 0 12px;accent-color:var(--accent);height:1
 .tip-row{display:flex;align-items:center;gap:5px;padding:2px 0}
 .tip-label{color:var(--accent2);font-size:10px;border-top:1px dashed var(--line);margin:6px 0 3px;padding-top:4px}
 .tip-foot{color:var(--accent);border-top:1px dashed var(--line);margin-top:6px;padding-top:5px;font-size:10px}
+.tip-head .tier-badge{margin-left:8px}
+.tip-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tip-tier-note{font:normal 10px/1.5 "Microsoft YaHei","PingFang SC",sans-serif;color:var(--dim);margin:-2px 0 5px}
 
 /* ===== 一目了然交互改造：字号层级与固定颜色语义 =====
-   橙 --accent = 当前主任务/可点主操作；青 --accent2 = 已达成/产能/正向；红 --red = 风险/到期/错误 */
+   橙 --accent = 当前主任务/可点主操作；青 --accent2 = 已达成/产能/正向；红 --red = 风险/到期/错误；
+   紫系 --tier-* = 城市等级专用通道，仅用于等级徽章与 2px 竖条，不改 :root 既有变量 */
 :root{--fs-10:10px;--fs-12:12px;--fs-14:14px;--fs-18:18px;--fs-24:24px}
 body{font-family:"Microsoft YaHei","PingFang SC",sans-serif}
 .stat .v,.fb-title{font-size:var(--fs-18)}

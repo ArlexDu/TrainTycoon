@@ -183,32 +183,59 @@
     }
     return null;
   }
-  function trains(st) {
+  // 表现层视觉进度：发车后沿真实线路平滑走行；月度交付仍由 Game.advance() 的 trip.progress 决定
+  var tripBorn = {}, TRIP_MS = 9000;
+  function visualProgress(trip, now) {
+    if (tripBorn[trip.id] === undefined) tripBorn[trip.id] = now;
+    return Math.max(0, Math.min(1, (now - tripBorn[trip.id]) / TRIP_MS));
+  }
+  function drawLoco(tr, sel) {
+    var c = tr.color;
+    ctx.fillStyle = 'rgba(4,10,18,.55)'; ctx.fillRect(-1, -3, 17, 12);
+    ctx.fillStyle = c; ctx.fillRect(-2, -5, 14, 10);
+    ctx.fillStyle = shade(c, 55); ctx.fillRect(6, -6, 6, 8); ctx.fillRect(-2, -5, 14, 2);
+    ctx.fillStyle = shade(c, -65); ctx.fillRect(-2, 4, 14, 2); ctx.fillRect(11, -5, 1, 9);
+    ctx.fillStyle = '#d8f5ee'; ctx.fillRect(8, -4, 3, 3);
+    ctx.fillStyle = shade(c, -80); ctx.fillRect(0, -8, 3, 3);
+    if (tr.electricOnly) { ctx.fillStyle = '#d8f5ee'; ctx.fillRect(1, -9, 7, 1); ctx.fillRect(4, -8, 1, 2); }
+    ctx.fillStyle = '#1a2738'; ctx.fillRect(-1, 5, 3, 2); ctx.fillRect(8, 5, 3, 2);
+    ctx.fillStyle = '#ffe9a8'; ctx.fillRect(12, -1, 2, 2);
+    if (sel) { ctx.strokeStyle = '#f2e6c9'; ctx.lineWidth = 1; ctx.strokeRect(-3.5, -10.5, 19, 19); }
+  }
+  function drawCar(cvox, x, sel) {
+    ctx.fillStyle = 'rgba(4,10,18,.55)'; ctx.fillRect(x + 1, -2, 12, 11);
+    ctx.fillStyle = cvox.dark; ctx.fillRect(x, -4, 12, 9);
+    ctx.fillStyle = cvox.base; ctx.fillRect(x, -4, 11, 7);
+    ctx.fillStyle = cvox.light; ctx.fillRect(x, -4, 11, 2); ctx.fillRect(x, -4, 2, 7);
+    ctx.fillStyle = cvox.light; ctx.fillRect(x + 3, -2, 3, 3); ctx.fillRect(x + 7, -2, 3, 2);
+    ctx.fillStyle = cvox.dark; ctx.fillRect(x + 3, 2, 9, 1);
+    ctx.fillStyle = '#1a2738'; ctx.fillRect(x + 1, 5, 2, 2); ctx.fillRect(x + 8, 5, 2, 2);
+    if (sel) { ctx.strokeStyle = '#f2e6c9'; ctx.lineWidth = 1; ctx.strokeRect(x - .5, -5.5, 13, 12); }
+  }
+  function trains(st, now) {
     trainPos = [];
-    var tr = G.train(st.train), step = 11;
+    var tr = G.train(st.train), step = 12;
     st.trips.forEach(function (trip) {
-      var pos = positionOn(trip.stops, trip.progress, trip.id);
+      var v = visualProgress(trip, now);
+      var pos = positionOn(trip.stops, v, trip.id);
       if (!pos) return;
       trainPos.push({ id:trip.id, x:pos.x, y:pos.y });
-      var len = Math.sqrt(pos.dx * pos.dx + pos.dy * pos.dy) || 1;
-      var ux = pos.dx / len, uy = pos.dy / len;
+      var sel = followTripId === trip.id;
       var cargoByCar = [];
       trip.load.forEach(function (l) {
         for (var q = 0; q < l.units; q++) cargoByCar.push(l.cargo);
       });
-      for (var k = 0; k <= tr.haul; k++) {
-        var x = pos.x - ux * k * step - 4.5, y = pos.y - uy * k * step - 4.5;
-        if (k === 0) {
-          voxel(x - 1, y - 1, 11, tr.color, shade(tr.color, 55), shade(tr.color, -65));
-          ctx.fillStyle = shade(tr.color, -80); ctx.fillRect(Math.round(x + 2), Math.round(y - 4), 3, 3);
-        } else {
-          var cvox = CARGO_VOX[cargoByCar[k - 1]] || CARGO_VOX.coal;
-          voxel(x, y, 9, cvox.base, cvox.light, cvox.dark);
-          var gx = Math.round(x + 2), gy = Math.round(y - 3);
-          ctx.fillStyle = cvox.light; ctx.fillRect(gx, gy, 4, 3);
-          ctx.fillStyle = cvox.dark; ctx.fillRect(gx, gy + 3, 4, 1);
-        }
+      ctx.save();
+      ctx.translate(Math.round(pos.x), Math.round(pos.y));
+      ctx.rotate(Math.atan2(pos.dy, pos.dx));
+      drawLoco(tr, sel);
+      for (var k = 1; k <= tr.haul; k++) {
+        drawCar(CARGO_VOX[cargoByCar[k - 1]] || CARGO_VOX.coal, -step * k - 4, sel);
       }
+      ctx.restore();
+    });
+    Object.keys(tripBorn).forEach(function (id) {
+      if (!st.trips.some(function (t) { return t.id === id; })) delete tripBorn[id];
     });
   }
 
@@ -242,7 +269,7 @@
       syncCityCandidates(st);
       syncOwnedStations(st);
       syncGameLines(st);
-      stations(st); trains(st); followNow(st); tripEnds(st);
+      stations(st); trains(st, now); followNow(st, now); tripEnds(st);
     } else { trainPos = []; }
   }
   // 静止时维持列车动画；相机变化的帧交给 map 'render' 事件立即重绘
@@ -401,23 +428,23 @@
     if (sig === cityCandSig) return;
     cityCandSig = sig;
     cityCand = {};
-    G.byDirection(G.cityCandidates(), 6).forEach(function (c) { cityCand[c.id] = c; });
+    G.cityCandidates().forEach(function (c) { cityCand[c.id] = c; });
   }
   // 直接给地图已有的线网要素着色，不再叠加任何自绘高亮图层
+  // 只有选中/跟随某趟车时，才高亮它的行程线路
   function syncGameLines(st) {
-    if (!netFeatures || !nodeFeatures || !map.isSourceLoaded('national-network')) return;
-    var sig = st.cities.join(',');
+    if (!netFeatures || !nodeFeatures || !map.getSource('national-network')) return;
+    var trip = followTripId ? st.trips.filter(function (t) { return t.id === followTripId; })[0] : null;
+    var sig = trip ? trip.id + ':' + trip.stops.join(',') : '';
     if (sig === gameLinesSig) return;
     gameLinesSig = sig;
-    var kind = {}, g = G.graph(), seen = {};
-    st.cities.forEach(function (a) {
-      (g.adj[a] || []).forEach(function (b) {
-        var k = a < b ? a + '|' + b : b + '|' + a;
-        if (seen[k]) return;
-        seen[k] = 1;
-        railFeatureIds(G.station(a), G.station(b)).forEach(function (id) { kind[id] = 'owned'; });
-      });
-    });
+    var kind = {};
+    if (trip) {
+      for (var i = 0; i < trip.stops.length - 1; i++) {
+        railFeatureIds(G.station(trip.stops[i]), G.station(trip.stops[i + 1]))
+          .forEach(function (id) { kind[id] = 'selected'; });
+      }
+    }
     var ids = {};
     Object.keys(kind).forEach(function (id) { ids[id] = 1; });
     Object.keys(featureKind).forEach(function (id) { ids[id] = 1; });
@@ -443,14 +470,15 @@
     followTripId = id; followProgress = -1;
     if (G.state) { draw(global.performance.now()); G.emit(); }
   }
-  function followNow(st) {
+  function followNow(st, now) {
     if (!followTripId) return;
     var trip = st.trips.filter(function (t) { return t.id === followTripId; })[0];
     if (!trip) { followTripId = null; followProgress = -1; return; }
-    if (trip.progress === followProgress) return;
-    followProgress = trip.progress;
-    var pos = positionOn(trip.stops, trip.progress, trip.id);
-    if (pos) map.easeTo({ center:map.unproject([pos.x, pos.y]), duration:400 });
+    var v = visualProgress(trip, now);
+    if (Math.abs(v - followProgress) < 0.004) return;
+    followProgress = v;
+    var pos = positionOn(trip.stops, v, trip.id);
+    if (pos) map.jumpTo({ center:map.unproject([pos.x, pos.y]) });
   }
   function tripEnds(st) {
     var trip = st.trips.filter(function (t) { return t.id === followTripId; })[0];
@@ -471,6 +499,10 @@
   }
   function loadNational() {
     map.addSource('national-network', { type:'geojson', data:collection([]), maxzoom:9, promoteId:'id' });
+    // 线网 source 就绪后重算一次选中线路，避免 feature-state 落在未加载的 source 上
+    map.on('sourcedata', function (e) {
+      if (e.sourceId === 'national-network' && e.isSourceLoaded) gameLinesSig = '';
+    });
     map.addLayer({ id:'national-network', type:'line', source:'national-network', maxzoom:14,
       layout:{ 'line-cap':'round','line-join':'round' },
       paint:{

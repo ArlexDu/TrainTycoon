@@ -27,8 +27,9 @@
 ## OpenSpec Changes
 依赖顺序：
 1. `changes/implement-order-driven-core/` — 订单驱动核心与开局规则（v1）。核心已实现，仅 `startup-state` 单城开局待办；其 4 份 capability spec 视为已实现基线。
-2. `changes/add-glanceable-decision-loop/` — 一目了然交互改造（纯表现层，与 3 无强依赖；3 的侧栏/图例/反馈约定应以它为准）。
-3. `changes/add-ai-territory-contest/` — AI 阵营与领土争夺（v2，前置为 v1 完成）。
+2. `changes/add-glanceable-decision-loop/` — 一目了然交互改造（纯表现层；后续 change 的侧栏/图例/反馈约定应以它为准）。
+3. `changes/add-city-tier-rarity/` — 城市等级定级与紫系稀有度色板（数据层 + 表现层，依赖 2 的约定）。
+4. `changes/add-ai-territory-contest/` — AI 阵营与领土争夺（v2，前置为 v1 完成；紫系色板不得占用其阵营环通道）。
 
 ## Implementation Rules
 - 保持 ES5 风格与 IIFE 结构，不引入框架、打包器或依赖。

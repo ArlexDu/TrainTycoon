@@ -1,0 +1,38 @@
+[
+  {
+    "id": "msg-1796578141076-q4qcvt",
+    "from": "planner",
+    "to": "ux-designer",
+    "type": "message",
+    "content": "【交接 · 城市等级与稀有度色板 → UX】这是流水线第一棒产物，不是评审。权威依据：openspec/changes/add-city-tier-rarity/{proposal,design,tasks}.md + specs/tier-grading/spec.md、specs/tier-rarity-ui/spec.md；已核对 AGENTS.md、CODEBUDDY.md、openspec/project.md、docs/requirements-order-driven.md、add-glanceable-decision-loop/design.md 及 data/network.js、src/ui.js、style.css 现状。提案已定稿，以下规格不推翻任何已定决策。\n\n【流水线提醒】ux-designer 出 UX 规范 → artist 产出可用资源 → developer 真正落地代码。最后一棒必须改到文件并逐条自测 + read_lints，不是纯评审。改动范围严格限于 data/network.js、src/ui.js、style.css 三个文件。每棒抄送一份摘要给 main。本次 change 不要求新增图片：徽章是 CSS span + 中文名，请 artist 确认「零新增 assets/art 资源」并给出色板/徽章/竖条的视觉验收口径，不要额外做小图标。\n\n=== 1. 需求一句话 ===\n用现成 GTFS 车次停靠次数（importance）给真实站按分位数定 tier1/2/3 并由 rateForTier(tier) 派生产量；在购买面板、已拥有站点列表与 hover 浮层用紫系「2px 竖条 + 中文徽章」一眼可读，不改经营公式、地图渲染与既有语义色。\n\n=== 2. 玩法闭环 ===\n数据派生 → 玩家可感知 → 决策，不新增任何操作、状态或按钮：\n- registerNational() 读已有 importance=trips[i]，按 importance 降序 + idx 升序排序，按位置切分前 5% tier1 / 之后 15% tier2 / 其余 tier3，写入 st.tier。\n- rate=rateForTier(tier)（6/4/2），stock=stockCap=rate*3，在列表 `.sub` 的「每月 +N」与库存数字上自然体现等级差异。\n- 购买面板 / 已拥有列表的竖条 + 中文徽章让玩家一眼识别枢纽；hover 浮层给中文名 + 一句自然语言说明，自解释而不依赖图例。\n- 枢纽屏蔽与候选排序完全不变，tier1 真实站仍可购买（但属低频出现，可辨性不得押在它身上）。\n\n=== 3. 数据/数值变更清单 ===\nA) data/network.js\n- registerNational()：保留 trips 统计与 `importance:trips[i]`；新增确定性排序（键 `importance 降序 || idx 升序`），按位置索引切分并写入 st.tier；并列值由 idx 决定归属。\n- `var rate = rateForTier(3)` 改为先定 tier 再 `rateForTier(tier)`；st.tier / rate / stock / stockCap 同步；手工 STATIONS 与 s() 不动。\n- 默认取整约定：N=stops.length，n1=floor(N*0.05)，n2=floor(N*0.20)-n1，位置 i<n1→1、i<n1+n2→2、否则 3。不得为凑数破坏分位或用固定阈值。\nB) src/ui.js\n- 新增静态中文徽章输出（1→枢纽、2→一般站、3→小站），形如 `<span class=\"tier-badge tier-N\">中文名</span>`；不挂事件、不做 .primary、不用 --accent、不复用 .dim。\n- renderShop()：在 `.name` 之后、`button.buy` 之前输出徽章与 2px 竖条，保持 `data-city`/`data-focus-city` 结构。\n- renderOwnedStations()：在 `.name` 之后、末尾 `.dim 基地` 之前输出徽章与竖条，保持 `data-station-id`。\n- showStationTip()：`TIER n` → 中文徽章 + 一句自然语言等级说明；tipId 缓存、w=226、`h = box.offsetHeight || 130` 裁剪、pointer-events:none、.hidden 切换、src/map.js 调用点全部不动；.tip-head/.tip-foot 的橙保留。\nC) style.css\n- 新增 `.tier-1/2/3`（主色 #c9a2ff/#9a72d4/#6d54a0，亮边 #e4ccff/#c39ae8/#8f74bd，暗边 #7d5bb5/#634a94/#493575）、`.tier-badge`（10–11px 系统无衬线、方块、不可点、无 hover/动画）、2px 竖条样式；tier3 徽章以亮边描轮廓。\n- 在 265 行颜色语义注释块登记「紫系 = 城市等级专用通道」；不改 :root 既有变量，可新增 --tier-*。\n\n=== 4. 不做的事（硬边界）===\n- 不改 src/map.js：canvas overlay、圆点大小/描边/颜色、LOD、网格避让、filterHit()、hover 调用点；不做地图同源圆点变色。\n- 不改 src/game.js：cityPrice() 乘系数、isHubStation()、cityCandidates() 排序与屏蔽条件、需求条数/qty 按等级分档、任何公式。\n- 不改 :root 既有变量、图例 6 项与默认折叠（不加第 7 项、不加常驻文字）、v2 takeoverPrice 公式、index.html 结构、buildFromGtfs()、assets/art、src/tutorial.js、节拍条/updateTicks()。\n- 不引入依赖/构建/持久化/动画/事件状态；不用 Math.random；不新增可点元素或主按钮。\n\n=== 5. 验收标准 ===\n1) 同快照两次 registerNational() 每个真实站 tier 一致，三档数量符合 5%/15%/80% 分位；并列跨 5% 边界时由 idx 升序决定，不随遍历顺序变化。\n2) tier1 的 rate/stockCap=6/18，tier3=2/6；手工站档位不变。\n3) 不与手工枢纽同名的 tier1 真实站可进 cityCandidates() 且带回 tier:1；排序仍是 needed[produce] 优先 + km 升序，方向轮转与开局 slice(0,4) 不变，cities.length<40 屏蔽不变。\n4) 色板取值与 D3 表格逐字一致；橙/青绿/红/货种色语义不变，紫色只出现在徽章与竖条，不占用 .tip-head/.tip-foot、.primary、当前主任务、v2 阵营环。\n5) 面板折叠/展开与 pinned 不影响徽章（静态 HTML + class 全量重绘，不依赖展开/tab 事件）；主界面恰好 1 个 .primary，徽章不可点且不用 --accent。\n6) hover tier1 出现中文「枢纽」+ 自然语言说明，无裸 `TIER 1`，浮层边界定位与调用点不变，图例仍 6 项默认折叠且展开态不持久化。\n7) 各缩放层级地图表现与实施前一致（圆点大小/颜色、徽标、需求色点、标签避让）。\n8) 回归 ?base=、reset()、教程、MapLibre 底图与 LOD/网格避让、字号层级、面板阶段式折叠与唯一主按钮、hover 自然语言化；全库无 Math.random；read_lints 无新增错误；改动文件仅三个。\n\n=== 6. 需要交互决策的开放问题（请 UX 定稿）===\n1) 徽章 DOM 落点：`.name` 有 `overflow:hidden;text-overflow:ellipsis;white-space:nowrap`，徽章放 `.name` 内还是作为兄弟节点？建议「徽章 flex:none 不省略、站名可省略」，请给具体 DOM/CSS 口径。\n2) 2px 竖条的实现与视觉位置：贴 `.shop-item` 左边框内还是 `::before` 绝对定位？与 `.panel-head.current` 3px 橙条、`.order-item.urgent` 3px 红条如何区分（三者不在同一元素，理论上无冲突，请确认）。\n3) 三档自然语言说明文案定稿，建议「枢纽：产量高、库存上限大」/「一般站：产量中等」/「小站：产量较低」，须与 .dim 等宽字体区分（用系统无衬线）。\n4) hover 徽章替换 .tip-head 右侧 `.dim TIER n` 后的对齐方式（.tip-head 是 flex space-between），请定标题与徽章的视觉权重。\n5) tier3 亮边描轮廓的实现（border 还是 box-shadow）与在 #132033 上的最小对比度口径。\n\n=== 规格澄清（供后续各棒避免误读，非新决策）===\n- 澄清1：renderShop() 的 `.shop-item` 没有 `.dim 基地`，「位置在 .name 之后、末尾 .dim 基地 之前」在该函数落地为「.name 之后、button.buy 之前」；仅 renderOwnedStations() 有末尾 `.dim 基地`。\n- 澄清2：「紫色不得用于 .tip-head/.tip-foot」指这两个容器自身文字/边框保持橙；嵌套在 .tip-head 内的 `.tier-badge` 用紫是规格要求，不算占用，紫色只作用于徽章与竖条。\n- 澄清3：分位数取整按上文默认 floor 公式，小样本 n1=0 时无 tier1 也合规，不得为凑数破坏分位语义。\n- 澄清4：本次不改 cargoIcon()/assets/art，紫系不得与货种色、三语义色、列车色、地图站点色、禁用态色、v2 阵营环冲突。",
+    "timestamp": "2026-12-06T17:29:01.076Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796578152653-dge4oo",
+    "from": "team-lead",
+    "to": "ux-designer",
+    "type": "message",
+    "content": "main 对 planner 交接里 3 处歧义拍板，按此执行不必再回问：① renderShop() 无「.dim 基地」，徽章落在 .name 之后、buy 按钮之前；renderOwnedStations() 仍在 .name 之后、末尾 .dim 基地 之前。② 「紫色不得用于 .tip-head/.tip-foot」指容器自身用色，内嵌 .tier-badge 用紫是规格要求，两者不冲突。③ 分位数取整统一 floor，小样本 n1=0 合规，保持 importance 降序 + idx 升序的确定性。5 个 UX 开放问题由你在规范里定稿，抄送 main 摘要即可。",
+    "timestamp": "2026-12-06T17:29:12.653Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796578429423-caz5kw",
+    "from": "artist",
+    "to": "ux-designer",
+    "type": "message",
+    "content": "【美术回执 · add-city-tier-rarity】\n\n**明确确认：零新增图片资产，零改动 `assets/art/icons/`（现有 6 张）与 `assets/art/trains/`（现有 6 张）。** 本次不做小图标、不 AI 生图、不新增 PNG/SVG，只交付色板/徽章/竖条视觉验收口径。已复核 AGENTS.md、CARGO_VOX、network.js 的 CARGO/TRAINS、style.css 变量与 station-tip 底色。\n\n① **9 个 hex 取色复核（全部一致，无改写）**：逐字比对 `specs/tier-rarity-ui/spec.md:10-12` 与 `design.md:16-18`，tier1 `#c9a2ff/#e4ccff/#7d5bb5`、tier2 `#9a72d4/#c39ae8/#634a94`、tier3 `#6d54a0/#8f74bd/#493575` 全部吻合；全库检索这 9 值仅出现在两份 spec，`:root` 无紫系占用，与橙/青/红/5 货种色/CARGO_VOX/列车色/禁用态均无同色值。WCAG 实测（对 `#132033` / 对 hover 底 `#16263a`）：t1 main 7.87/7.36、light 11.22/10.48、dark 3.15/2.94；t2 main 4.47/4.18、light 7.10/6.64、dark 2.29/2.14；t3 main 2.67/2.50、light 4.21/3.94、dark 1.60/1.49。\n\n② **徽章/竖条视觉验收口径**：徽章中文三档「枢纽/一般站/小站」，10px 系统无衬线、非粗体、1px 亮边、nowrap、`padding:0 4px`，实测 2 字约 30px、3 字约 40px，均 ≤44px；实色底的 tier1/2 深色字、描边态 tier3；`pointer-events:none`、无 hover、无动画、无 `.primary`、无橙、无 `data-*`。竖条 2px 贴 `.shop-item` 内侧左边，色取 `--tier-light`，与 1px 外框及 owned 青绿外框分处不同像素；与 `.panel-head.current` 3px 橙、`.order-item.urgent` 3px 红构成宽度 2 vs 3、色相紫 vs 橙/红三重区分。hover 层级：13px bold 站名 > 10px 紫徽章 > 10px `--dim` 说明；说明行系统无衬线，`--dim` 对 `--panel` 4.87 ✓，与 head 兄弟节点关系不破坏 space-between。\n\n③ **tier3 亮边判断与两处必须修补的对比度偏差**：亮边 `#8f74bd` 对 `#132033` = 4.21:1（与 UX 数值一致，≥3 非文字口径达标）、对 hover 底 `#16263a` = 3.94（仍 ≥3），作为 1px 边框/2px 竖条可读性合格。但验收底线「徽章文字 ≥4.5:1」有两点未达：**tier3 透明底 + `#8f74bd` 字 = 4.21（列表）/ 3.94（浮层）**；**tier2 `#132033` on `#9a72d4` = 4.47，差 0.03**。在 9 个 hex 不动前提下只调引用即可修复：a) tier1/2 文字色由 `#132033` 改 `var(--bg)` `#0d1522` → tier1 8.80、tier2 4.99，仍是深色字实色底；b) tier3 徽章底由 `transparent` 改 `var(--bg)` `#0d1522`，字与 1px 边仍为 `--tier-light` → 字底 4.71 ✓、边对底色 4.21/3.94 ✓，仍是「暗底 + 亮边 + 亮字」描轮廓，硬边无光晕。两项不改通道语义、不新增资产。\n\n**视觉签字：条件通过。** 采纳 a/b 两处微调即全 10 项验收场景通过；若不采纳，tier2/tier3 的文字对比度项不能签 4.5:1，只能按非文字 3:1 口径签，其余项通过。请确认后转 developer 落地。",
+    "timestamp": "2026-12-06T17:33:49.423Z",
+    "read": true
+  },
+  {
+    "id": "msg-1796578456127-rjg3vg",
+    "from": "team-lead",
+    "to": "ux-designer",
+    "type": "message",
+    "content": "知会：artist 的「条件通过」两处微调（tier1/2 文字色改 var(--bg)、tier3 徽章底改 var(--bg) 替代透明底）已由 main 拍板采纳并转 developer 落地，9 个 hex 不变。你的规范中 tier3「透明底」表述以此覆盖，不需再回执。",
+    "timestamp": "2026-12-06T17:34:16.127Z",
+    "read": true
+  }
+]

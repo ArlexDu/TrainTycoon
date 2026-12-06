@@ -1,0 +1,41 @@
+{
+  "name": "game-studio",
+  "mainConversationId": "cd57f8fc6ab2416fb3e62c11bd690970",
+  "workspacePath": "c:/Projects/Transport",
+  "createdAt": "2026-12-06T17:24:33.181Z",
+  "options": {
+    "workspacePath": "c:/Projects/Transport",
+    "isAutoTeam": false
+  },
+  "isAutoTeam": false,
+  "members": [
+    {
+      "memberId": "planner@game-studio",
+      "name": "planner",
+      "role": "测试自定义策划成员",
+      "sessionId": "1b0451b9a0d345ac9df40bb709a7d382",
+      "status": "completed"
+    },
+    {
+      "memberId": "ux-designer@game-studio",
+      "name": "ux-designer",
+      "role": "交互设计角色",
+      "sessionId": "caf4f0a35cc148cdb63baefc7370ad3e",
+      "status": "running"
+    },
+    {
+      "memberId": "artist@game-studio",
+      "name": "artist",
+      "role": "美术资源角色",
+      "sessionId": "ac75e19235ed4ab581fb07706f79b05b",
+      "status": "running"
+    },
+    {
+      "memberId": "developer@game-studio",
+      "name": "developer",
+      "role": "程序实现角色",
+      "sessionId": "ee7d922113764981968fffbdf9a41e7c",
+      "status": "running"
+    }
+  ]
+}

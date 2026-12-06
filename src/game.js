@@ -94,6 +94,12 @@
     var disc = buff.cityDiscount || buff.corridorDiscount || 1;
     return Math.max(100, Math.round((120 + km * 3) * disc / 50) * 50);
   }
+  // 候选站点的预览需求：按站点 id 确定性派生，买下后落地成真实需求
+  function candidateDemand(s) {
+    var ids = Object.keys(N.cargo).filter(function (c) { return c !== s.produce; });
+    return { cargo:ids[hash('cand:' + s.id) % ids.length],
+      qty:2 + hash('candQty:' + s.id) % 4 };
+  }
   // 可购买站点必须是与某个已解锁站点在同一车次线路上相邻的站点
   function cityCandidates() {
     var out = [], unlocked = {}, adjacentFrom = {};
@@ -114,7 +120,8 @@
       if (km > UNLOCK_RANGE_KM) return;
       out.push({ id:s.id, name:s.name, km:Math.round(km), from:from.name,
         dir:direction(from, s), price:cityPrice(km), tier:s.tier,
-        produce:s.produce, stock:s.stock, lineNeighbor:true });
+        produce:s.produce, stock:s.stock, stockCap:s.stockCap, rate:s.rate,
+        demand:candidateDemand(s), lineNeighbor:true });
     });
     // 优先给「产出正好是当前需求货种」的站点，避免玩家买错城卡在 fix 阶段
     var needed = {};
@@ -576,8 +583,15 @@
     state.cash -= c.price;
     state.citySpent += c.price;
     state.cities.push(id);
+    // 把商店里预览过的需求落地，保证「看到的」就是「买到的」
+    var sd = station(id);
+    if (sd && !sd.demands.length) {
+      var cd = candidateDemand(sd);
+      sd.demands.push({ id:'D' + (++demandUid), cargo:cd.cargo, qty:cd.qty,
+        due:state.month + 5, reward:Math.round(cd.qty * N.cargo[cd.cargo].price * 8), city:id });
+    }
     generateDemands(false);
-    notify('已解锁 ' + c.name + ' · 距 ' + c.from + ' ' + c.km + ' km · 新订单池已生效');
+    notify('已解锁 ' + c.name + ' · 新订单池已生效');
     emit();
   }
   function buyTrain(id) {

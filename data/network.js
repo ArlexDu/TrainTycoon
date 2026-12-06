@@ -153,6 +153,13 @@
         (lineAdj[b] || (lineAdj[b] = {}))[a] = 1;
       }
     });
+    // 按重要度分位数定级：importance 降序 + idx 升序后按位置索引切分，
+    // 前 5% 枢纽 / 之后 15% 一般站 / 其余小站，同快照一致且并列不漂移
+    var order = [], tierOf = new Uint8Array(stops.length);
+    for (var oi = 0; oi < stops.length; oi++) order.push(oi);
+    order.sort(function (a, b) { return trips[b] - trips[a] || a - b; });
+    var n1 = Math.floor(stops.length * 0.05), n2 = Math.floor(stops.length * 0.20);
+    order.forEach(function (idx, rank) { tierOf[idx] = rank < n1 ? 1 : (rank < n2 ? 2 : 3); });
     stops.forEach(function (r, i) {
       var lon = Number(r[1]), lat = Number(r[2]), best = STATIONS[0], bestIdx = 0, bd = Infinity;
       STATIONS.forEach(function (h, hi) {
@@ -161,8 +168,8 @@
         var d = dx * dx + dy * dy;
         if (d < bd) { bd = d; best = h; bestIdx = hi; }
       });
-      var rate = rateForTier(3);
-      var st = { id:'g' + i, name:String(r[0]), lon:lon, lat:lat, tier:3,
+      var tier = tierOf[i], rate = rateForTier(tier);
+      var st = { id:'g' + i, name:String(r[0]), lon:lon, lat:lat, tier:tier,
         produce:CARGO_IDS[(i + bestIdx) % CARGO_IDS.length],
         rate:rate, stock:rate * 3, stockCap:rate * 3, demands:[],
         hub:best.id, idx:i, real:true, importance:trips[i],

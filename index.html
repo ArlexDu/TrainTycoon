@@ -37,7 +37,7 @@
       <div class="map-overlay">
         <div class="map-title">全国铁路运行图 <button class="mini" id="legend-toggle" title="展开/收起图例">? 图例</button></div>
         <div class="legend" id="legend">
-          <span><i class="sw owned"></i>已解锁站点间真实线路</span>
+          <span><i class="sw selected"></i>选中列车的行程线路</span>
           <span><i class="sw locked"></i>未解锁站点</span>
           <span><i class="sw produce"></i>产出色块</span>
           <span><i class="sw demand"></i>需求圆点</span>
@@ -57,7 +57,7 @@
         </select>
         <select class="mini" id="filter-cargo" title="按货种筛选"><option value="">全货种</option></select>
       </div>
-      <div class="map-hint" id="map-hint">悬停站点看供需 · 橙框可解锁</div>
+      <div class="map-hint" id="map-hint">悬停站点看供需 · 点列车看线路</div>
       <div class="toast" id="toast"></div>
     </section>
 
@@ -92,7 +92,7 @@
       <div class="panel" data-panel="stations" data-stage="3">
         <div class="panel-head" tabindex="0" role="button" aria-expanded="true"><span>03 / 站点</span><span class="panel-tag">STATIONS</span></div>
         <div class="panel-body">
-          <div class="tabs">
+          <div class="tabs" data-tabs="stations">
             <button class="tab on" data-tab="owned">已有站点</button>
             <button class="tab" data-tab="buy">可购买站点</button>
           </div>

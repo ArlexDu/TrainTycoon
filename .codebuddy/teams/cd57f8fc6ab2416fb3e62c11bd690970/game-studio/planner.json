@@ -1,0 +1,11 @@
+[
+  {
+    "id": "msg-1796578003895-w44vtm",
+    "from": "team-lead",
+    "to": "planner",
+    "type": "message",
+    "content": "起跑：把「城市等级与稀有度色板」这条流水线跑通。这是流水线第一棒，请按角色定义的 6 项交接格式产出规格，发给 ux-designer 并抄送摘要给 main。\n\n【权威依据】c:/Projects/Transport/openspec/changes/add-city-tier-rarity/ 下的 proposal.md、design.md、tasks.md、specs/tier-grading/spec.md、specs/tier-rarity-ui/spec.md；以及 AGENTS.md、CODEBUDDY.md、openspec/project.md、docs/requirements-order-driven.md。提案已经是讨论定稿，你的职责是把它转成可执行规格与验收标准，不要推翻已定决策。\n\n【已定决策，不要重新讨论】\n1. 定级：registerNational() 用现成 importance（GTFS 车次停靠次数）按分位数，importance 降序 + idx 升序切分，前 5% tier1、之后 15% tier2、其余 tier3；手工 STATIONS 档位不变；rate 由 rateForTier(tier) 派生。\n2. 色板：紫系三档 tier1 枢纽 #c9a2ff / tier2 一般站 #9a72d4 / tier3 小站 #6d54a0（亮边 #e4ccff/#c39ae8/#8f74bd，暗边 #7d5bb5/#634a94/#493575），2px 竖条 + 中文徽章，10–11px 系统无衬线。\n3. 严格不做：改 src/map.js（含地图圆点描边/大小、LOD、filterHit）、改 src/game.js（含 cityPrice() 乘系数、需求上限按等级分档、isHubStation/cityCandidates 排序）、改 :root 既有变量、图例加第 7 项、改 v2 买断公式。\n4. 必须遵守 add-glanceable-decision-loop 的面板折叠只切 class、唯一主按钮、字号层级、hover 自然语言化、图例默认折叠等约定。\n\n【流水线要求】ux-designer 出 UX 规范 → artist 真正产出可用资源（assets/art/，程序化生成小图标优先）→ developer 真正实现 data/network.js、src/ui.js、style.css 的改动并逐条自测、跑 read_lints。请在交接里提醒后续各棒：这不是纯评审，最后一棒必须落地代码；且改动范围严格限于这三个文件。每棒抄送 main 一份摘要。\n\n【起点】先读提案与 specs，确认规格与验收标准无遗漏、无自相矛盾，再按格式交给 ux-designer。",
+    "timestamp": "2026-12-06T17:26:43.895Z",
+    "read": true
+  }
+]
