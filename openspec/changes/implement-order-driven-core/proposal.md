@@ -1,5 +1,8 @@
 # Proposal: implement-order-driven-core
 
+> **当前状态**：本提案描述的订单驱动核心已在本工程代码中实现（`generateDemands()`/`dispatch()`/`deliver()`/`trips` 等已存在），因此 `specs/` 下 4 份 capability spec 视为**已实现基线**，用于回归与供后续 change 引用。
+> **唯一待办**：`startup-state` —— 代码仍为 `cash: 6000`、`initialCities()` 仍免费开放一圈小站，尚未改为单城开局与列车购买。执行时只做 `tasks.md` 第 1 组，其余组按回归核对处理，不要重复实现。
+
 ## Why
 现有玩法是「永久循环班列 + 编组/班次滑块」的静态放置题：`economics()` 把整条线路压成一个 `fit` 系数算月收益，`advance()` 每月重算加钱，需求只是站点上的静态标签，没有订单、库存与交付，玩家看不懂钱怎么来的。
 

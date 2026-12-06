@@ -24,6 +24,12 @@
 - `docs/requirements-order-driven.md` 第 1–9 章：订单驱动核心改造（v1）。
 - `docs/requirements-order-driven.md` v2 后期模块：AI 阵营与领土争夺（本提案的设计依据）。
 
+## OpenSpec Changes
+依赖顺序：
+1. `changes/implement-order-driven-core/` — 订单驱动核心与开局规则（v1）。核心已实现，仅 `startup-state` 单城开局待办；其 4 份 capability spec 视为已实现基线。
+2. `changes/add-glanceable-decision-loop/` — 一目了然交互改造（纯表现层，与 3 无强依赖；3 的侧栏/图例/反馈约定应以它为准）。
+3. `changes/add-ai-territory-contest/` — AI 阵营与领土争夺（v2，前置为 v1 完成）。
+
 ## Implementation Rules
 - 保持 ES5 风格与 IIFE 结构，不引入框架、打包器或依赖。
 - 不破坏 `?base=` 调试入口、`reset()`、教程流程与 MapLibre 底图。

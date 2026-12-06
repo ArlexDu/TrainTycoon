@@ -1,6 +1,7 @@
 # Tasks: implement-order-driven-core
 
 > 权威设计见 `docs/requirements-order-driven.md` 第 0–9 章。每组按顺序执行；同一组内可并行。
+> **状态**：第 1 组为唯一待办（开局规则）；第 2–6 组描述的订单驱动核心已在代码中实现，按回归核对处理，不要重复实现；第 7 组照常执行。
 
 ## 1. 开局规则
 - [ ] 1.1 `src/game.js` 的 `initialCities()` 改为只返回基地、`ensureNational()` 不再补圈；`init()` 中 `state.cash = 10000 + buff.cash`、`state.fleet = []`。

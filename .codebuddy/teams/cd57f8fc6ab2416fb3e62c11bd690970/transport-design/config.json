@@ -1,0 +1,20 @@
+{
+  "name": "transport-design",
+  "mainConversationId": "cd57f8fc6ab2416fb3e62c11bd690970",
+  "workspacePath": "c:/Projects/Transport",
+  "createdAt": "2026-12-06T17:15:27.158Z",
+  "options": {
+    "workspacePath": "c:/Projects/Transport",
+    "isAutoTeam": false
+  },
+  "isAutoTeam": false,
+  "members": [
+    {
+      "memberId": "interaction-reviewer@transport-design",
+      "name": "interaction-reviewer",
+      "role": "交互视角评审等级色板",
+      "sessionId": "29c3d025889346a4bd05d87d67b535b1",
+      "status": "running"
+    }
+  ]
+}

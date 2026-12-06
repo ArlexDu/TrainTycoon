@@ -8,9 +8,8 @@
   var uid = 0, demandUid = 0;
 
   // 站点解锁：以「距已解锁站点的距离」为唯一成长门槛，实体是全国 GTFS 真实小站点
-  // 东/南/西/北 每方向按「近 / 中 / 远」三层各取 1 个小站点（见 initialCities）
-  var RING_MIN_KM = 1;         // 只跳过与基地几乎重合的站点
-  var START_RADIUS_KM = 120;   // 开局一圈的最远半径
+  // 开局只有基地一座城，其余站点与列车都要购买（startup-state）
+  var START_RADIUS_KM = 120;   // 保留给候选圈计算
   var UNLOCK_RANGE_KM = 150;   // 一次可解锁的最远距离（从任意已解锁站点算起）
   var LINK_RADIUS_KM = 180;    // 已解锁站点之间可编排行程的连边半径
   var DIRS = ['东', '南', '西', '北'];
@@ -85,31 +84,10 @@
     });
     return best.id;
   }
-  // 开局免费开放基地 + 东/南/西/北 四个方向各若干真实站点
+  // 开局只给基地一座城；其余站点通过 buyCity() 购买
   function initialCities(b) {
     var home = homeStation(b);
-    if (!home) return [fallbackCity(b)];
-    var bucket = { '东':[], '南':[], '西':[], '北':[] };
-    N.real.forEach(function (s) {
-      if (s.id === home.id || isHubStation(s)) return;
-      var km = geoKm(home, s);
-      if (km < RING_MIN_KM || km > START_RADIUS_KM) return;
-      bucket[direction(home, s)].push({ id:s.id, km:km });
-    });
-    var ring = [], bands = [25, 70, START_RADIUS_KM];
-    // 近层可以是紧贴基地的车站（如 北京东），中/远层必须是向外铺开的小城市，
-    // 这样东南西北四个方向都有一圈，而不是名额全被城区车站占掉
-    DIRS.forEach(function (d) {
-      var list = bucket[d].sort(function (x, y) { return x.km - y.km; });
-      var lo = 0;
-      bands.forEach(function (hi) {
-        var one = list.filter(function (x) { return x.km >= lo && x.km <= hi; })[0];
-        if (one) ring.push(one);
-        lo = hi + 0.001;
-      });
-    });
-    ring.sort(function (x, y) { return x.km - y.km; });
-    return [home.id].concat(ring.map(function (x) { return x.id; }));
+    return [home ? home.id : fallbackCity(b)];
   }
   function cityPrice(km) {
     var buff = state && state.base.buff || {};
@@ -138,7 +116,22 @@
         dir:direction(from, s), price:cityPrice(km), tier:s.tier,
         produce:s.produce, stock:s.stock, lineNeighbor:true });
     });
-    return out.sort(function (a, b) { return a.km - b.km; });
+    // 优先给「产出正好是当前需求货种」的站点，避免玩家买错城卡在 fix 阶段
+    var needed = {};
+    state.cities.forEach(function (id) {
+      var ds = station(id).demands;
+      if (ds.length) needed[ds[0].cargo] = 1; // 每城优先服务第一条需求
+    });
+    var ranked = out.sort(function (a, b) {
+      return (needed[a.produce] ? 0 : 1) - (needed[b.produce] ? 0 : 1) || a.km - b.km;
+    });
+    // 开局候选收敛：东南西北各 1 座且最多 4 座；已解锁 5 城后放宽到每方向 2 座
+    var perDir = state.cities.length >= 5 ? 2 : 1;
+    var picked = byDirection(ranked, perDir);
+    if (state.cities.length < 5) picked = picked.slice(0, 4);
+    // 与当前需求配对的城提到列表前面，第一次开张不必靠猜
+    picked.sort(function (a, b) { return (needed[b.produce] ? 1 : 0) - (needed[a.produce] ? 1 : 0); });
+    return picked;
   }
   function byDirection(list, perDir) {
     var bucket = { '东':[], '南':[], '西':[], '北':[] }, out = [];
@@ -237,13 +230,32 @@
       status:'idle', tripId:null, progress:0, phase:0 });
     return id;
   }
-  function locomotivePrice() { return 1600 + state.fleet.length * 800; }
+  function locomotivePrice() { return 1600 + state.fleet.length * 600; }
 
+  // 基地自带 1 条初始需求，货种来自初始候选的产出：买下 1 座城即可完成第一次交付
+  function seedStarterDemands() {
+    var home = station(state.home);
+    if (!home) return;
+    var cargoIds = Object.keys(N.cargo).filter(function (c) { return c !== home.produce; });
+    var pairable = [];
+    cityCandidates().forEach(function (c) {
+      if (c.produce && c.produce !== home.produce && pairable.indexOf(c.produce) < 0) pairable.push(c.produce);
+    });
+    var cargo = pairable.length ? pairable[hash('starter:' + home.id) % pairable.length]
+      : pick(cargoIds, 'starter:' + home.id);
+    if (!cargo) return;
+    var qty = 2 + hash('starterQty:' + home.id) % 2;
+    home.demands.push({ id:'D' + (++demandUid), cargo:cargo, qty:qty, due:state.month + 5,
+      reward:Math.round(qty * N.cargo[cargo].price * 8), city:home.id });
+  }
   // 确定性需求：按 month + 站点 id 哈希派生，不用 Math.random
   function generateDemands(initial) {
     var cities = state.cities;
-    if (initial) cities.forEach(function (id) { station(id).demands = []; });
-    var count = initial ? 3 : Math.min(5, Math.max(2, Math.round(cities.length / 6)));
+    if (initial) {
+      cities.forEach(function (id) { station(id).demands = []; });
+      seedStarterDemands();
+    }
+    var count = initial ? 2 : Math.min(5, Math.max(2, Math.round(cities.length / 6)));
     var cargoIds = Object.keys(N.cargo), stocked = {};
     cities.forEach(function (id) {
       var s = station(id);
@@ -505,7 +517,7 @@
     return { id:'custom', name:s.name, title:'自选小站', icon:'▣',
       lon:s.lon, lat:s.lat, stationId:s.id,
       desc:'以 ' + s.name + ' 为基地开局，无额外加成。', buff:{},
-      lines:['开局：自选小站 ' + s.name + ' + 周边一圈站点','无额外加成','按距离逐站解锁'] };
+      lines:['开局：仅 ' + s.name + ' 一座城，其余要买','无额外加成','按距离逐站解锁'] };
   }
   function init(baseId) {
     var b;
@@ -515,7 +527,7 @@
     var buff = b.buff || {};
     state = {
       base: b,
-      cash: 6000 + (buff.cash || 0),
+      cash: 10000 + (buff.cash || 0),
       month: 1,
       cities: initialCities(b),
       home: null,
@@ -531,7 +543,6 @@
     };
     uid = 0; demandUid = 0;
     state.home = state.cities[0];
-    addLocomotive();
     resetCityEconomy();
     generateDemands(true);
     emit();
@@ -543,12 +554,15 @@
       s.demands = [];
     });
   }
-  // GTFS 站点异步加载完成后，若仍处于开局兜底状态则换成一圈真实小站点
+  // GTFS 站点异步加载完成后，把开局兜底的演示枢纽换成真实基地站点（仍只有一座城）
   function ensureNational() {
     if (!state || !N.real.length) return;
-    if (state.cities.length > 1 || state.citySpent || state.trips.length || state.month > 1) return;
-    state.cities = initialCities(state.base);
-    state.home = state.cities[0];
+    if (state.citySpent || state.trips.length || state.fleet.length || state.month > 1) return;
+    if (N.realById[state.cities[0]]) return;
+    var home = homeStation(state.base);
+    if (!home) return;
+    state.cities = [home.id];
+    state.home = home.id;
     resetCityEconomy();
     generateDemands(true);
     emit();

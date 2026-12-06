@@ -44,6 +44,8 @@
 
   // ===== 当前主任务：由状态纯派生 =====
   var STAGES = {
+    buyCity: { step:1, title:'买下第一座城',     hint:'站点面板里选相邻站点',   targetSel:'#city-shop',     actionId:'focus-action', actionText:'去买城 ↑',       tone:'normal' },
+    buyTrain:{ step:1, title:'买第一台列车',     hint:'财富与升级里购入列车',   targetSel:'#facility-shop', actionId:'focus-action', actionText:'去买车 ↑',       tone:'normal' },
     accept:  { step:1, title:'接一条需求',       hint:'需求板按截止月排序',     targetSel:'#demand-board',  actionId:'focus-action', actionText:'去接单 ↑',       tone:'normal' },
     train:   { step:2, title:'选一列空闲列车',   hint:'列车等级决定车厢数',     targetSel:'#train-choice',  actionId:'focus-action', actionText:'去选车 ↑',       tone:'normal' },
     fix:     { step:2, title:'先解决卡点',       hint:'按提示修正派车计划',     targetSel:'#estimate',      actionId:'focus-action', actionText:'去修正 ↑',       tone:'warn' },
@@ -52,7 +54,9 @@
   };
   function focusTask(st, e) {
     var stage, hint = '', sel = null;
-    if (st.draft.orderIds.length) {
+    if (st.cities.length === 1 && !st.trips.length && !st.draft.orderIds.length) stage = 'buyCity';
+    else if (!st.fleet.length && !st.trips.length && !st.draft.orderIds.length) stage = 'buyTrain';
+    else if (st.draft.orderIds.length) {
       if (e.valid) stage = 'launch';
       else if (e.reason === '需要一列空闲列车') stage = 'train';
       else {
@@ -64,6 +68,7 @@
     } else if (st.trips.length) stage = 'advance';
     else if (G.allDemands().length) stage = 'accept';
     else { stage = 'advance'; hint = '推进一月刷新订单池'; }
+    if (stage === 'train' && !st.fleet.length) sel = '#facility-shop';
     var b = STAGES[stage];
     return { stage:stage, step:b.step, title:b.title, hint:hint || b.hint,
       targetSel:sel || b.targetSel, actionId:b.actionId, actionText:b.actionText, tone:b.tone };
@@ -115,8 +120,13 @@
     if (head) head.setAttribute('aria-expanded', open ? 'true' : 'false');
   }
   function syncPanels(task) {
-    var main = task.step === 1 ? 'orders' : (task.step === 2 ? 'dispatch' : 'ledger');
-    var second = task.step === 1 ? 'dispatch' : (task.step === 2 ? 'orders' : 'stations');
+    var main, second;
+    if (task.stage === 'buyCity') { main = 'stations'; second = 'upgrade'; }
+    else if (task.stage === 'buyTrain') { main = 'upgrade'; second = 'stations'; }
+    else {
+      main = task.step === 1 ? 'orders' : (task.step === 2 ? 'dispatch' : 'ledger');
+      second = task.step === 1 ? 'dispatch' : (task.step === 2 ? 'orders' : 'stations');
+    }
     var panels = document.querySelectorAll('.panel[data-panel]');
     Array.prototype.forEach.call(panels, function (p) {
       var key = p.getAttribute('data-panel');

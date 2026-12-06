@@ -10,20 +10,20 @@
 
   var STEPS = [
     {
-      title: '① 接单发车',
-      body: '需求板点一条需求，派车面板确认发车。',
-      focus: '#demand-board', goal: '目标：发出第一趟车',
-      check: function (st) { return st.trips.length >= 1 || st.month > 1; }
+      title: '① 买第一座城',
+      body: '开局只有基地与 10000 资金，先在站点面板买相邻城。',
+      focus: '#city-shop', goal: '目标：买下第一座城市，列车也需购买',
+      check: function (st) { return st.cities.length >= 2; }
     },
     {
-      title: '② 推进结算',
-      body: '点「推进一月」看交付收入与维护费，空格也行。',
-      focus: '#advance', goal: '按空格推进，主任务条会更新'
+      title: '② 买第一台车',
+      body: '在财富与升级里购入列车，车厢数由车型决定。',
+      focus: '#facility-shop', goal: '买车后即可接单发车'
     },
     {
-      title: '③ 扩张升级',
-      body: '站点面板按线路相邻解锁，或换代买车扩车队。',
-      focus: '#city-shop', goal: '接下来跟着主任务条操作即可'
+      title: '③ 接单发车',
+      body: '需求板接一条需求，派车面板确认发车。',
+      focus: '#demand-board', goal: '跟着主任务条继续推进结算'
     }
   ];
 
