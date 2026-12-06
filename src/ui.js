@@ -1,13 +1,19 @@
-/* 面板交互与渲染：需求板 → 派车 → 交付 → 升级 */
+/* 面板交互与渲染：主任务条 → 需求 → 派车 → 结算（只读 Game.state） */
 (function (global) {
   'use strict';
   var G = global.Game, N = global.NETWORK;
   var autoTimer = null, toastTimer = null;
+  var pinned = {}, legendOpen = false, lastMonth = null, lastCash = null, lastStage = null;
+  var tipId = null, estDetailOpen = false, fleetOpen = false, tempLedger = false;
 
   function el(id) { return document.getElementById(id); }
   function fmt(n) { return (n >= 0 ? '+' : '') + Math.round(n).toLocaleString('zh-CN'); }
   function num(n) { return Math.round(n).toLocaleString('zh-CN'); }
   function esc(s) { return String(s).replace(/[&<>"]/g, ''); }
+  function termText(due, month) {
+    var n = due - month;
+    return n <= 0 ? '本月到期' : '剩 ' + n + ' 月';
+  }
   function cargoIcon(id) {
     var c = N.cargo[id];
     if (!c) return '';
@@ -17,56 +23,179 @@
   function trainIcon(id) {
     return '<img class="train-icon" src="assets/art/trains/' + id + '-side.png" alt="列车" title="列车">';
   }
-
+  function cashFloat(delta) {
+    var c = el('cash-float');
+    if (!c) return;
+    c.textContent = fmt(delta);
+    c.classList.remove('on'); void c.offsetWidth; c.classList.add('on');
+  }
   function toast(msg, isErr) {
-    var t = el('toast');
-    t.textContent = msg;
-    t.className = 'toast show' + (isErr ? ' err' : '');
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { t.className = 'toast'; }, 2200);
+    if (isErr) {
+      var t = el('toast');
+      t.textContent = msg;
+      t.className = 'toast show err';
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(function () { t.className = 'toast'; }, 2200);
+    } else {
+      var fb = el('fb-last');
+      if (fb) fb.textContent = msg;
+    }
   }
 
+  // ===== 当前主任务：由状态纯派生 =====
+  var STAGES = {
+    accept:  { step:1, title:'接一条需求',       hint:'需求板按截止月排序',     targetSel:'#demand-board',  actionId:'focus-action', actionText:'去接单 ↑',       tone:'normal' },
+    train:   { step:2, title:'选一列空闲列车',   hint:'列车等级决定车厢数',     targetSel:'#train-choice',  actionId:'focus-action', actionText:'去选车 ↑',       tone:'normal' },
+    fix:     { step:2, title:'先解决卡点',       hint:'按提示修正派车计划',     targetSel:'#estimate',      actionId:'focus-action', actionText:'去修正 ↑',       tone:'warn' },
+    launch:  { step:2, title:'确认发车',         hint:'装载与收益已就绪',       targetSel:'#launch-btn',    actionId:'launch-btn',   actionText:'',        tone:'good' },
+    advance: { step:3, title:'推进一月看结算',   hint:'列车在途，按月交付',     targetSel:'#advance',       actionId:'advance',      actionText:'',        tone:'normal' }
+  };
+  function focusTask(st, e) {
+    var stage, hint = '', sel = null;
+    if (st.draft.orderIds.length) {
+      if (e.valid) stage = 'launch';
+      else if (e.reason === '需要一列空闲列车') stage = 'train';
+      else {
+        stage = 'fix'; hint = e.reason || '';
+        if (hint.indexOf('库存') >= 0) sel = '#advance';
+        else if (hint.indexOf('列车') >= 0) sel = '#train-choice';
+        else if (hint.indexOf('资金') >= 0) sel = '#facility-shop';
+      }
+    } else if (st.trips.length) stage = 'advance';
+    else if (G.allDemands().length) stage = 'accept';
+    else { stage = 'advance'; hint = '推进一月刷新订单池'; }
+    var b = STAGES[stage];
+    return { stage:stage, step:b.step, title:b.title, hint:hint || b.hint,
+      targetSel:sel || b.targetSel, actionId:b.actionId, actionText:b.actionText, tone:b.tone };
+  }
+  function pulse(sel) {
+    var node = document.querySelector(sel);
+    if (!node) return;
+    if (node.scrollIntoView) node.scrollIntoView({ block:'nearest' });
+    node.classList.remove('fb-pulse'); void node.offsetWidth; node.classList.add('fb-pulse');
+    setTimeout(function () { node.classList.remove('fb-pulse'); }, 1200);
+  }
+  function focusAction() {
+    var st = G.state;
+    if (!st) return;
+    var t = focusTask(st, G.estimate());
+    pulse(t.targetSel);
+    if (t.stage === 'train') pulse('#train-choice');
+  }
+  function renderFocus(st, task) {
+    var steps = ['① 接单', '② 发车', '③ 结算'];
+    el('fb-steps').innerHTML = steps.map(function (s, i) {
+      return '<span class="' + (i + 1 === task.step ? 'on' : (i + 1 < task.step ? 'done' : '')) + '">' + s + '</span>';
+    }).join(' → ');
+    el('fb-title').textContent = task.title;
+    el('fb-title').className = 'fb-title' + (task.tone === 'good' ? ' good' : (task.tone === 'warn' ? ' warn' : ''));
+    el('fb-hint').textContent = task.hint.length > 30 ? task.hint.slice(0, 29) + '…' : task.hint;
+    ['focus-action', 'launch-btn', 'advance'].forEach(function (id) {
+      var b = el(id);
+      if (!b || id === task.actionId) return;
+      b.classList.remove('primary');
+      if (!b.classList.contains('mini')) b.classList.add('btn-soft');
+    });
+    var main = el(task.actionId);
+    if (main) { main.classList.remove('btn-soft', 'mini'); main.classList.add('primary'); }
+    var fa = el('focus-action');
+    fa.style.display = task.actionId === 'focus-action' ? '' : 'none';
+    fa.textContent = task.actionText || '去处理 ↑';
+    var tut = el('tutorial');
+    el('focus-bar').classList.toggle('is-muted', !!(tut && !tut.classList.contains('hidden')));
+  }
+
+  // ===== 阶段式侧栏（只切 class，不重建节点） =====
+  function setPanelOpen(key, open) {
+    var p = document.querySelector('.panel[data-panel="' + key + '"]');
+    if (!p) return;
+    var head = p.querySelector('.panel-head'), body = p.querySelector('.panel-body');
+    p.classList.toggle('collapsed', !open);
+    if (body) body.classList.toggle('hidden', !open);
+    if (head) head.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+  function syncPanels(task) {
+    var main = task.step === 1 ? 'orders' : (task.step === 2 ? 'dispatch' : 'ledger');
+    var second = task.step === 1 ? 'dispatch' : (task.step === 2 ? 'orders' : 'stations');
+    var panels = document.querySelectorAll('.panel[data-panel]');
+    Array.prototype.forEach.call(panels, function (p) {
+      var key = p.getAttribute('data-panel');
+      if (pinned[key] !== undefined) return;
+      var open = key === main || key === second || (tempLedger && key === 'ledger');
+      setPanelOpen(key, open);
+      var head = p.querySelector('.panel-head');
+      if (head) head.classList.toggle('current', key === main);
+    });
+  }
+  function resetPanels() {
+    pinned = {}; tempLedger = false; lastMonth = null; lastCash = null;
+    if (G.state) syncPanels(focusTask(G.state, G.estimate()));
+  }
+  function togglePanel(head) {
+    var p = head.closest ? head.closest('.panel') : null;
+    if (!p) return;
+    var key = p.getAttribute('data-panel');
+    var open = p.classList.contains('collapsed');
+    pinned[key] = open;
+    setPanelOpen(key, open);
+  }
+
+  // ===== 顶栏 / 信息折叠 =====
   function renderStats(st) {
     var last = st.ledger ? st.ledger.total : 0;
-    var items = [
+    var core = [
       ['资金', num(st.cash), 'gold'],
       ['月份', '第 ' + st.month + ' 月', ''],
-      ['待满足需求', String(G.allDemands().length), ''],
-      ['在途列车', st.trips.length + '/' + st.fleet.length, ''],
-      ['已解锁站点', st.cities.length + '/' + (N.real.length || N.stations.length), ''],
-      ['净资产', num(G.netWorth()), '']
+      ['本月净利', fmt(last), last >= 0 ? 'good' : 'bad']
     ];
-    el('stats').innerHTML = items.map(function (x) {
+    el('stats').innerHTML = core.map(function (x) {
       return '<div class="stat"><span class="k">' + x[0] + '</span><span class="v ' + x[2] + '">' + x[1] + '</span></div>';
     }).join('');
-    el('clock').textContent = '第 ' + st.month + ' 月 · 基地 ' + st.base.name + '（' + st.base.title + '）· ' +
-      G.train(st.train).name + ' · 车队 ' + st.fleet.length + ' 列';
-    el('map-sub').textContent = '（' + N.meta.snapshot +
+    var more = [
+      ['待满足需求', String(G.allDemands().length)],
+      ['在途列车', st.trips.length + '/' + st.fleet.length],
+      ['已解锁站点', st.cities.length + '/' + (N.real.length || N.stations.length)],
+      ['净资产', num(G.netWorth())]
+    ];
+    var html = more.map(function (x) {
+      return '<div class="ms-row"><span>' + x[0] + '</span><b>' + x[1] + '</b></div>';
+    }).join('');
+    html += '<div class="ms-note">第 ' + st.month + ' 月 · 基地 ' + esc(st.base.name) + '（' + esc(st.base.title) +
+      '）· ' + esc(G.train(st.train).name) + ' · 车队 ' + st.fleet.length + ' 列</div>';
+    html += '<div class="ms-note">' + esc(N.meta.snapshot) +
       (N.meta.realStations ? ' · 真实站点 ' + N.meta.realStations : '') +
-      ' · 已解锁 ' + st.cities.length + '/' + (N.real.length || N.stations.length) + ' 真实站点）';
+      ' · 已解锁 ' + st.cities.length + '/' + (N.real.length || N.stations.length) + ' 真实站点</div>';
+    el('more-stats').innerHTML = html;
+    var clock = el('clock');
+    if (clock) clock.textContent = '';
   }
 
+  // ===== 需求板 =====
   function renderDemandBoard(st) {
     var list = G.allDemands();
     el('demand-count').textContent = list.length + ' 条 · 按截止月排序';
+    el('orders-head').innerHTML = '<span>货</span><span>目的地</span><span>期限</span><span>报酬</span>';
     el('demand-board').innerHTML = list.length ? list.map(function (d) {
+      var c = N.cargo[d.cargo];
       var cls = 'order-item' + (st.selectedOrder === d.id ? ' sel' : '') +
         (st.draft.orderIds.indexOf(d.id) >= 0 ? ' on' : '') +
         (d.due - st.month <= 2 ? ' urgent' : '');
-      return '<div class="' + cls + '" data-order="' + d.id + '" title="点击接入派车">' +
+      return '<div class="' + cls + '" data-order="' + d.id + '" title="' + esc(c.name) + ' ×' + d.qty +
+        ' → ' + esc(d.cityName) + ' · ' + termText(d.due, st.month) + '">' +
         cargoIcon(d.cargo) +
         '<span class="oi-name">×' + d.qty + ' <span class="dim">' + esc(d.cityName) + '</span></span>' +
-        '<span class="oi-meta">M' + d.due + ' · ' + num(d.reward) + '</span></div>';
-    }).join('') : '<span class="empty">暂无需求，推进一月刷新订单池</span>';
+        '<span class="oi-meta">' + termText(d.due, st.month) + ' · +' + num(d.reward) + '</span></div>';
+    }).join('') : '<span class="focus-guide" data-focus-target="#advance">暂无需求 · 推进一月刷新 ↑</span>';
   }
 
-  function renderDispatch(st) {
-    var e = G.estimate(), d = st.draft;
+  // ===== 派车面板 =====
+  function renderDispatch(st, e) {
+    var d = st.draft;
     el('draft-orders').innerHTML = d.orderIds.length ? d.orderIds.map(function (id) {
       var o = G.demandById(id);
       return o ? '<span class="chip end" data-drop="' + id + '" title="点击移除">' +
         cargoIcon(o.cargo) + ' ×' + o.qty + ' @' + esc(G.station(o.city).name) + ' ✕</span>' : '';
-    }).join('') : '<span class="empty">尚未选择订单</span>';
+    }).join('') : '<span class="focus-guide" data-focus-target="#demand-board">去接单 ↑</span>';
     el('train-choice').innerHTML = st.fleet.map(function (t) {
       var idle = t.status === 'idle';
       return '<button data-loco="' + t.id + '" class="' + (d.trainId === t.id ? 'on' : '') + '"' +
@@ -79,7 +208,11 @@
         esc(o ? G.station(o.city).name : '') + '</span><span class="dim">欠 ' + (o ? o.qty : '—') + '</span></div>';
     }).join('') : '<span class="empty">选择订单后自动分配车厢</span>';
 
-    var html = '';
+    var verdict = e.valid ? '✓ 可发车 · 预计净收益 ' + fmt(e.profit)
+      : '✕ ' + (e.reason || '接单后在此预览装载与收益');
+    var html = '<div class="est-verdict ' + (e.valid ? 'ok' : 'bad') + '">' + esc(verdict) + '</div>' +
+      '<button class="est-toggle" id="est-toggle">明细 ' + (estDetailOpen ? '⌃' : '⌄') + '</button>' +
+      '<div class="est-detail' + (estDetailOpen ? '' : ' hidden') + '" id="est-detail">';
     if (e.stops.length) {
       html += '<div class="line"><span>行程</span><b>' + e.stops.length + ' 站 / ' + e.km + ' km</b></div>';
       html += '<div class="line"><span>装载</span><b>' + e.units + ' / ' + e.cars + ' 节</b></div>';
@@ -87,13 +220,20 @@
       html += '<div class="line"><span>预计走行</span><b>' + e.etaMonth + ' 月 · ' + e.duration + ' h</b></div>';
       html += '<div class="line"><span>交付收入 / 发车成本</span><b>' + num(e.revenue) + ' / ' + num(e.cost) + '</b></div>';
       html += '<div class="line profit"><span>预计净收益</span><b class="' + (e.profit >= 0 ? 'pos' : 'neg') + '">' + fmt(e.profit) + '</b></div>';
-    } else html = '<div class="dim">接单后在此预览装载与收益</div>';
-    if (e.stops.length && !e.valid && e.reason) html += '<div class="neg" style="margin-top:5px">✕ ' + esc(e.reason) + '</div>';
+    } else html += '<div class="dim">接单后在此预览装载与收益</div>';
+    html += '</div>';
+    if (!e.stops.length) html += '<div class="focus-guide" data-focus-target="#demand-board">先在需求板接一条需求 ↑</div>';
     el('estimate').innerHTML = html;
+
+    var reason = (!e.valid && e.reason && d.orderIds.length) ? e.reason : '';
+    el('launch-reason').textContent = reason ? '✕ ' + reason : '';
+    el('launch-btn').title = reason;
     el('launch-btn').disabled = !e.valid;
     el('launch-btn').textContent = '确认发车' + (e.valid ? '（成本 ' + num(e.cost) + '）' : '');
 
     el('fleet-count').textContent = st.trips.length + ' 在途 / ' + st.fleet.length + ' 列';
+    el('fleet-toggle').textContent = '在途 ' + st.trips.length + ' 列 · 管理 ' + (fleetOpen ? '⌃' : '⌄');
+    el('fleet').classList.toggle('hidden', !fleetOpen);
     el('fleet').innerHTML = st.trips.length ? st.trips.map(function (t) {
       var loco = G.fleetById(t.trainId);
       var following = global.GameMap.followingTrip === t.id;
@@ -106,7 +246,7 @@
 
   function renderOwnedStations(st) {
     el('owned-stations-list').innerHTML = st.cities.map(function (id) {
-      var s = G.station(id), c = N.cargo[s.produce];
+      var s = G.station(id);
       var needs = s.demands.map(function (d) { return N.cargo[d.cargo].short + d.qty; }).join(' · ');
       return '<div class="shop-item station-row" data-station-id="' + id + '" title="点击查看详情并定位">' +
         cargoIcon(s.produce) +
@@ -162,7 +302,7 @@
         esc((loco ? loco.name : t.id) + ' · ' + t.stops.length + ' 站 / ETA ' + t.etaMonth + ' 月') + '</div>' +
         '<div class="bar"><div class="fill" style="width:' + pct + '%"></div><div class="tick" style="left:' + pct + '%"></div></div>' +
         '<div class="val">' + pct + '%</div></div>';
-    }).join('') : '<span class="empty">暂无在途列车 · 接单派车后显示进度与 ETA</span>';
+    }).join('') : '<span class="focus-guide" data-focus-target="#demand-board">暂无在途列车 · 看需求 ↑</span>';
   }
 
   function updateTicks() {
@@ -181,8 +321,7 @@
     });
   }
 
-  // 鼠标旁的信息浮层：站点变化时才重建内容，移动只更新位置
-  var tipId = null;
+  // ===== 鼠标旁信息浮层（自然语言，不依赖图例） =====
   function showStationTip(id, x, y) {
     var st = G.state, s = G.station(id), box = el('station-tip');
     if (!st || !s || !box) return;
@@ -196,11 +335,11 @@
         ' · 库存 ' + s.stock + '/' + s.stockCap + ' · 每月 +' + s.rate + '</div>';
       html += '<div class="tip-label">需求 ' + s.demands.length + '/2</div>';
       html += s.demands.length ? s.demands.map(function (d) {
-        return '<div class="tip-row">' + cargoIcon(d.cargo) + ' ×' + d.qty +
-          ' · M' + d.due + ' · ' + num(d.reward) + '</div>';
+        return '<div class="tip-row">' + cargoIcon(d.cargo) + '需 ' + esc(N.cargo[d.cargo].name) + ' ×' + d.qty +
+          ' · ' + termText(d.due, st.month) + ' · +' + num(d.reward) + '</div>';
       }).join('') : '<div class="dim">暂无需求</div>';
       if (cand) html += '<div class="tip-foot">可解锁 · ' + esc(cand.dir) + ' · 与 ' + esc(cand.from) +
-        ' 线路相邻 ' + cand.km + ' km · ' + num(cand.price) + '</div>';
+        ' 线路相邻 ' + cand.km + ' km · +' + num(cand.price) + '</div>';
       box.innerHTML = html;
       box.classList.remove('hidden');
     }
@@ -214,10 +353,23 @@
     if (box) box.classList.add('hidden');
   }
 
+  // ===== 渲染总入口 =====
   function renderAll(st) {
     if (!st) return;
-    renderStats(st); renderDemandBoard(st); renderDispatch(st);
+    var e = G.estimate();
+    var task = focusTask(st, e);
+    if (lastStage !== null && lastStage !== task.stage) tempLedger = false;
+    if (lastMonth !== null && st.month !== lastMonth && st.ledger) {
+      var L = st.ledger;
+      var deliveries = L.items.filter(function (x) { return x.value > 0; }).length;
+      el('fb-last').textContent = '上月净利 ' + fmt(L.total) + ' · 交付 ' + deliveries + ' 笔 · 维护 ' + num(-L.maintain);
+      tempLedger = true;
+    }
+    renderStats(st); renderDemandBoard(st); renderDispatch(st, e);
     renderOwnedStations(st); renderShop(st); renderLedger(st); renderTimeline(st);
+    renderFocus(st, task); syncPanels(task);
+    if (lastCash !== null && st.cash !== lastCash) cashFloat(st.cash - lastCash);
+    lastMonth = st.month; lastCash = st.cash; lastStage = task.stage;
   }
 
   function bind() {
@@ -235,17 +387,45 @@
     };
     el('launch-btn').onclick = function () { G.dispatch(); };
     el('advance').onclick = function () { G.advance(); };
+    el('focus-action').onclick = focusAction;
+    el('info-toggle').onclick = function () { el('more-stats').classList.toggle('hidden'); };
+    el('legend-toggle').onclick = function () {
+      legendOpen = !legendOpen;
+      el('legend').classList.toggle('open', legendOpen);
+    };
+    el('estimate').onclick = function (e) {
+      if (!e.target.closest('#est-toggle')) return;
+      estDetailOpen = !estDetailOpen;
+      var d = el('est-detail'), b = el('est-toggle');
+      if (d) d.classList.toggle('hidden', !estDetailOpen);
+      if (b) b.textContent = '明细 ' + (estDetailOpen ? '⌃' : '⌄');
+    };
+    el('fleet-toggle').onclick = function () {
+      fleetOpen = !fleetOpen;
+      el('fleet').classList.toggle('hidden', !fleetOpen);
+      el('fleet-toggle').textContent = '在途 ' + G.state.trips.length + ' 列 · 管理 ' + (fleetOpen ? '⌃' : '⌄');
+    };
     el('reset').onclick = function () {
-      if (autoTimer) { clearInterval(autoTimer); autoTimer = null; el('auto').textContent = '自动运行'; }
-      G.reset(); hideStationTip(); toast('已重置到第 1 月');
+      if (!global.confirm('重置会清空当前进度并回到第 1 月，确定继续？')) return;
+      if (autoTimer) { clearInterval(autoTimer); autoTimer = null; el('auto').textContent = '自动运行'; el('auto').classList.remove('running'); }
+      G.reset(); hideStationTip(); resetPanels(); toast('已重置到第 1 月');
     };
     el('auto').onclick = function () {
-      if (autoTimer) { clearInterval(autoTimer); autoTimer = null; el('auto').textContent = '自动运行'; }
-      else { autoTimer = setInterval(function () { G.advance(); }, 1600); el('auto').textContent = '停止自动'; }
+      if (autoTimer) {
+        clearInterval(autoTimer); autoTimer = null;
+        el('auto').textContent = '自动运行'; el('auto').classList.remove('running');
+      } else {
+        autoTimer = setInterval(function () { G.advance(); }, 1600);
+        el('auto').textContent = '■ 停止自动'; el('auto').classList.add('running');
+      }
     };
     el('fleet').onclick = function (e) {
       var b = e.target.closest('[data-cancel]');
-      if (b) { G.cancelTrip(b.getAttribute('data-cancel')); return; }
+      if (b) {
+        if (!global.confirm('取消出车会丢弃已装货物，确定继续？')) return;
+        G.cancelTrip(b.getAttribute('data-cancel'));
+        return;
+      }
       var f = e.target.closest('[data-follow]');
       if (f && global.GameMap.followTrip) global.GameMap.followTrip(f.getAttribute('data-follow'));
     };
@@ -285,6 +465,7 @@
     el('zoom-in').onclick = function () { global.GameMap.zoomBy(1.25); };
     el('zoom-out').onclick = function () { global.GameMap.zoomBy(1 / 1.25); };
     el('zoom-reset').onclick = function () { global.GameMap.resetView(); };
+    el('start-help-toggle').onclick = function () { el('start-help').classList.toggle('hidden'); };
     el('filter-cargo').innerHTML = '<option value="">全货种</option>' + Object.keys(N.cargo).map(function (k) {
       return '<option value="' + k + '">' + esc(N.cargo[k].name) + '</option>';
     }).join('');
@@ -293,15 +474,61 @@
     }
     el('filter-mode').onchange = applyFilter;
     el('filter-cargo').onchange = applyFilter;
+
+    // 面板折叠：点击 / 键盘
+    Array.prototype.forEach.call(document.querySelectorAll('.panel-head'), function (head) {
+      head.onclick = function () { togglePanel(head); };
+      head.onkeydown = function (ev) {
+        if (ev.key !== 'Enter' && ev.key !== ' ') return;
+        ev.preventDefault(); ev.stopPropagation();
+        togglePanel(head);
+      };
+    });
+    // 空态与主任务引导：只滚动 + 高亮，不改状态
+    document.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-focus-target]');
+      if (!b) return;
+      var sel = b.getAttribute('data-focus-target');
+      var node = document.querySelector(sel);
+      var panel = node && node.closest ? node.closest('.panel') : null;
+      if (panel) setPanelOpen(panel.getAttribute('data-panel'), true);
+      pulse(sel);
+    });
+    // 快捷键
+    document.addEventListener('keydown', function (e) {
+      var ae = document.activeElement || {};
+      var tag = (ae.tagName || '').toLowerCase();
+      var blocked = tag === 'input' || tag === 'select' || tag === 'textarea' || tag === 'button' ||
+        (ae.classList && (ae.classList.contains('panel-head') || ae.classList.contains('tabs')));
+      var modal = el('start-screen') && !el('start-screen').classList.contains('hidden');
+      if (e.key === ' ' && !blocked && !modal) {
+        e.preventDefault(); G.advance(); return;
+      }
+      if (e.key !== 'Escape') return;
+      if (legendOpen) { el('legend-toggle').click(); e.preventDefault(); return; }
+      if (!el('more-stats').classList.contains('hidden')) { el('more-stats').classList.add('hidden'); e.preventDefault(); return; }
+      var tut = el('tutorial');
+      if (tut && !tut.classList.contains('hidden')) { el('tut-skip').click(); e.preventDefault(); }
+    });
+    global.addEventListener('resize', function () {
+      el('viewport-hint').classList.toggle('hidden', global.innerWidth >= 1000);
+    });
+    el('viewport-hint').classList.toggle('hidden', global.innerWidth >= 1000);
   }
 
   function init() {
     bind();
+    // 开局屏遮挡主界面时 DOM 里也只保留一个主按钮
+    ['launch-btn', 'advance'].forEach(function (id) {
+      var b = el(id);
+      b.classList.remove('primary'); b.classList.add('btn-soft');
+    });
     G.onChange(renderAll);
     global.GameMap.init();
     setInterval(updateTicks, 90);
   }
 
-  global.UI = { init: init, toast: toast, showStationTip: showStationTip, hideStationTip: hideStationTip };
+  global.UI = { init: init, toast: toast, showStationTip: showStationTip, hideStationTip: hideStationTip,
+    focusAction: focusAction, resetPanels: resetPanels, focusTask: focusTask, syncPanels: syncPanels };
   init();
 })(window);

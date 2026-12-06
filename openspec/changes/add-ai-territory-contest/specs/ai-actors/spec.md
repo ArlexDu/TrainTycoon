@@ -3,12 +3,17 @@
 ## ADDED Requirements
 
 ### Requirement: 三个远离玩家的 AI 开局
-系统 MUST 在开局时从 `AI_BASES` 确定性地选出 3 个阵营，条件为距玩家基地 ≥1500km（`geoKm()`）、彼此 ≥800km；候选不足时按设计文档放宽并取最远组合。每个 AI MUST 以与玩家相同的 `initialCities()` 规则开一圈小站、获得 6000 初始资金，并拥有独立阵营色与名称。开局不拥有枢纽。
+系统 MUST 在开局时从 `AI_BASES` 确定性地选出 3 个阵营，条件为距玩家基地 ≥1500km（`geoKm()`）、彼此 ≥800km；候选不足时按设计文档放宽并取最远组合。每个 AI MUST 与玩家**完全对称**：`cities` 仅含自己的 `home`、无免费一圈小站、`fleet` 为空、现金 10000、基地自带唯一产出与 1 条初始需求，并拥有独立阵营色与名称。开局不拥有枢纽。
 
-#### Scenario: 选点与开局圈
+#### Scenario: 选点与单城开局
 - **GIVEN** 玩家选择北京为基地
 - **WHEN** `Game.init('beijing')` 完成
-- **THEN** 存在 3 个 AI，各自距玩家基地 ≥1500km、彼此 ≥800km，且各自 `cities` 为一圈小站、现金为 6000
+- **THEN** 存在 3 个 AI，各自距玩家基地 ≥1500km、彼此 ≥800km，且各自 `cities.length === 1`、`cash === 10000`、无列车
+
+#### Scenario: 开局完全对称
+- **GIVEN** 玩家与 3 个 AI 完成开局
+- **WHEN** 比较四方的 `cities.length`、`fleet.length` 与 `cash`（扣除玩家基地 buff 差额）
+- **THEN** 四方一致，AI 不因旧的 `initialCities()` 补圈逻辑而白得领土
 
 #### Scenario: 前期不接触
 - **GIVEN** 开局刚完成

@@ -24,6 +24,19 @@
 - `src/game.js` 的 `graph()` + `pathBetween()`（Dijkstra）负责经营层寻址，`src/map.js` 的 `railPath()`（BFS）负责真实线网几何，`intervalsOf()`/`usedCapacity()`/`state.capacity` 负责区间容量。
 - `index.html` 侧栏三个面板（01 行程编排 / 02 财富与升级 / 03 月度结算），底部节拍条，`#overlay` canvas 承担全部经营层绘制；`src/ui.js` 的 `renderAll()` 订阅 `Game.onChange`。
 - `src/game.js` 文件头明确「确定性规划 + 门槛式成长，无骰子、无随机否决」，全库无 `Math.random`。
+- 开局现状：`initialCities(b)` 按东南西北各取 `RING_PER_DIR=3` 个真实小站免费开放一圈（开局约 13 站），`ensureNational()` 在 GTFS 加载后补齐；`state.cash = 6000 + buff.cash`，`state.fleet = []`。
+
+### 开局规则变更（本次明确）
+
+前期太乱，开局改为「**只有基地是你的，其余站点与列车都要买**」，并提高初始资金：
+
+1. `state.cities = [homeStation()]`，**仅基地一座**；`initialCities()` 删除按方向取小站的逻辑，`ensureNational()` 不再补齐开局一圈小站，只保留基地对应的真实站。`START_RADIUS_KM`、`RING_PER_DIR` 保留给 v2 的候选圈计算或移除。
+2. `state.fleet = []`，**列车必须购买**；商店新增「购买列车」项，与「车辆换代」分开；`trainPrice() = 1600 + 600 * fleet.length`（递增），全局等级仍决定每列车厢数。
+3. `state.cash = 10000 + buff.cash`（原 6000）。开局最低启动成本：1 台车 1600 + 1 座城约 250–450 + 发车成本 600 ≈ 2450–2650，留出约 7300 容错 2–3 次失误。
+4. **基地必须自带初始供需**：基地有唯一 `produce`、`rate`、初始 `stock`，并挂 1 条初始需求（不与产出同种）。这样开局只需买 1 座配对城市 + 1 台列车即可完成第一次交付，避免「买了城还没法开张」。
+5. **开局候选收敛**：初始 `cityCandidates()` 用 `byDirection(list, 1)` 且最多展示 4 座（东南西北各 1）；已解锁城市达到 5 座后才放宽到 `perDir=2`。钱多 + 全站可买反而更乱，收敛选项才是解决「乱」的关键。
+6. **开局需求保底**：`registerNational()` 保证基地 150km 圈内至少存在一种与基地需求匹配的产出货种；开局保底 2–3 条需求，其中至少 1 条可由「基地 + 一次购买」满足。
+7. 文案同步：`index.html` 的 `start-sub`、`BASES[].lines` 的「开局开放：X 周围一圈小站点」、`src/tutorial.js` 前几步改为「买第一座城 → 买第一台车 → 接第一单」的引导。
 
 ---
 
@@ -56,7 +69,7 @@
 3. 需求条目本身就是可接的订单，`qty` 是**剩余欠量**（允许部分交付，交付后递减，不要求一次拉满）；`due` 为截止月；`qty` 归零即完成、条目消失。
 4. 需求**不绑定源站**：玩家自己从任意有该资源库存的已解锁城市装货。这样「这边存 12 矿石、那边缺 8 矿石」在地图上一目了然，配对本身就是玩法，也让多货种混装自然成立。
 5. `rate` 由 `tier` 决定（建议 1枢纽=6、2一般=4、3小站=2），`stockCap = rate*3`；库存满则停产。
-6. `registerNational()` 仍需给真实小站分配 `produce`、`rate` 与初始 `demands`，保证同圈小站之间能形成顺向货流；`buildFromGtfs()` 同步这些字段；开局 `initialCities()` 与 `ensureNational()` 产出的站点必须带齐新字段。
+6. `registerNational()` 仍需给真实小站分配 `produce`、`rate` 与初始 `demands`，保证同圈小站之间能形成顺向货流；`buildFromGtfs()` 同步这些字段；`init()` 与 `ensureNational()` 产出的站点必须带齐新字段；基地按开局规则自带产出与 1 条初始需求。
 
 ### 1.3 列车与车厢（车厢不用单独设置）
 
@@ -68,9 +81,9 @@
 { id, name, status:'idle'|'running', tripId:null, progress:0, phase:0 }
 ```
 
-  可购买多台，列车数量 = 并行订单数。
+  可购买多台（**开局 0 台**，价格 `trainPrice() = 1600 + 600 * fleet.length`），列车数量 = 并行订单数。
 - 保留 `state.capacity`（区间容量升级）与 `usedCapacity()`，语义从「每月班次累加」改为「同时在途列车占用区间数」；`platform`/`capacity` 设施升级保留，`platform` 的用途改为影响单站同时装卸列车数或 station 容量（若无必要可直接移除该项）。
-- `BASES.buff.cars:1`（郑州）改为等值初始资金或额外一台列车。
+- `BASES.buff.cars:1`（郑州）改为等值初始资金（开局列车必须购买，不赠送）。
 
 ### 1.4 出车单（装载分配）
 
@@ -98,7 +111,7 @@
 3. 需求到期检查（过期条目消失，v1 不罚款但要在需求板标注）；按**确定性规则**（由 `month` + 站点 id 哈希派生，不用 `Math.random`）补充新需求，遵守每城 ≤2、货种不重复、不与产出同类；下月订单可预览。
 4. 月末扣维护费、写 `state.ledger`、`month++`，触发 `emit()` 让 `UI.renderAll` 刷新。
 
-需求生成密度按已解锁城市数与 `tier` 控制（建议每月 3–5 条，开局 2–3 条），使「解锁城市」从加节点变成开新订单池；150km 解锁门槛与 `graph()` 保持不变。
+需求生成密度按已解锁城市数与 `tier` 控制（建议每月 3–5 条，开局保底 2–3 条，其中至少 1 条可由「基地 + 一次购买」满足），使「解锁城市」从加节点变成开新订单池；150km 解锁门槛与 `graph()` 保持不变。开局只有基地时订单池极小，保底规则是必需的。
 
 ---
 
@@ -156,10 +169,14 @@ bonus     = base.buff.cargo[cargoId] || 1  // 沿用
 urgency   = 1.0 ~ 1.3，按 due 远近
 tripCost  = km * train.costKm * 0.9 * (1 + cars*0.05)
 maintain  = cities.length*15 + fleet.length*200 + 列车总节数*40
+trainPrice= 1600 + 600 * fleet.length            // 购买一台新列车
+cityPrice = max(100, round((120+km*3)*disc/50)*50)  // 沿用，开局第一座城约 250–450
+LAUNCH_FEE= 600                                  // 或按里程的发车成本
+开局现金  = 10000 + buff.cash
 区间容量校验：usedCapacity(key) + 1 <= state.capacity（在途列车占用）
 ```
 
-`economics()` 改为「出车预估」与「交付结算」两处共用；`estimate()` 保留给派车面板。开局现金 6000、车价与换代价格（`electric` 2600 / `emu` 9000）、`electricOnly` 需 12 个已解锁站点等门槛保留。
+`economics()` 改为「出车预估」与「交付结算」两处共用；`estimate()` 保留给派车面板。换代价格（`electric` 2600 / `emu` 9000）、`electricOnly` 需 12 个已解锁站点等门槛保留；开局最低启动成本约 2450–2650，剩余资金应能容错 2–3 次失误。
 
 ---
 
@@ -167,13 +184,13 @@ maintain  = cities.length*15 + fleet.length*200 + 列车总节数*40
 
 | 文件 | 改动 |
 |---|---|
-| `data/network.js` | 扩 `CARGO`（4–6 种、加 `icon`、去 `cap/load`）；`s()` 增加 `rate/stock/stockCap/demands`；`registerNational()` 与 `buildFromGtfs()` 同步；`BASES.buff.cars` 与基地文案更新 |
-| `src/game.js` | 删除编组/班次相关字段与函数；新增 `generateDemands()` / `acceptOrder()` / `assignCars()` / `dispatch()` / `deliver()` / `tickTrains()`；重写 `economics()`、`advance()`、`launch()`→`dispatch()`、`estimate()`；`fleet[]` 改列车实体；`intervalsOf`/`usedCapacity` 改为实时占用 |
+| `data/network.js` | 扩 `CARGO`（4–6 种、加 `icon`、去 `cap/load`）；`s()` 增加 `rate/stock/stockCap/demands`；`registerNational()` 与 `buildFromGtfs()` 同步且保证基地 150km 圈内有配对货种；`BASES.buff.cars` 与基地文案更新 |
+| `src/game.js` | 删除编组/班次相关字段与函数；`initialCities()` 改为只返回基地、`ensureNational()` 不再补圈、开局现金改 10000；`cityCandidates()` 开局用 `perDir=1` 且最多 4 座；新增 `trainPrice()` / `buyTrainUnit()` 与 `generateDemands()` / `acceptOrder()` / `assignCars()` / `dispatch()` / `deliver()` / `tickTrains()`；重写 `economics()`、`advance()`、`launch()`→`dispatch()`、`estimate()`；`fleet[]` 改列车实体且开局为空；`intervalsOf`/`usedCapacity` 改为实时占用 |
 | `src/map.js` | `stations()` 加徽标与 LOD/筛选/避让；`realStationLabels()` 共用避让网格；`hover` 提示改造；`trains()` 逐节取 `CARGO_VOX`；`positionOn()` 改单向；`map.on('click')` 与 `pickStation()` 接详情卡；新增 `GameMap.setFilter()` |
-| `src/ui.js` | 新增 `renderDemandBoard()`、`renderDispatch()`、`renderStationCard()`；删 `cars-range`/`freq-range` 绑定；`renderDraft` → 派车面板；`renderStats` 增加「待满足需求 / 在途列车」；`renderTimeline()` 改在途进度；`renderLedger` 增加交付收入明细 |
-| `index.html` | 新增需求板面板、详情卡容器、筛选工具栏；移除两个滑块与相关标签；图例 / 提示 / 教程文案更新 |
+| `src/ui.js` | 新增 `renderDemandBoard()`、`renderDispatch()`、`renderStationCard()`；删 `cars-range`/`freq-range` 绑定；`renderDraft` → 派车面板；`renderStats` 增加「待满足需求 / 在途列车」；`renderTimeline()` 改在途进度；`renderLedger` 增加交付收入明细；商店增加列车购买按钮与价格显示，`facilityList()` 区分购买列车与换代 |
+| `index.html` | 新增需求板面板、详情卡容器、筛选工具栏、商店「购买列车」项；移除两个滑块与相关标签；`start-sub` 等开局/图例/提示/教程文案更新 |
 | `style.css` | 徽标筛选器、需求板条目、详情卡、装载分配控件的样式 |
-| `src/tutorial.js` | 教程改为「看地图供需 → 接需求 → 分配车厢 → 发车 → 交付 → 升级」的新流程 |
+| `src/tutorial.js` | 教程改为「买第一座城 → 买第一台车 → 接需求 → 分配车厢 → 发车 → 交付 → 升级」的新流程 |
 
 ---
 
@@ -187,6 +204,8 @@ maintain  = cities.length*15 + fleet.length*200 + 列车总节数*40
 6. 换代（`buyTrain`）后所有列车节数与速度同步变化；购买新列车增加并行订单数；站点解锁后新需求池生效。
 7. 无 `Math.random`，同样的开局与操作序列得到同样的需求刷新结果；`reset()` 后状态干净。
 8. 原有能力不回归：MapLibre 底图、`railPath()` 真实线网走行、按距离解锁站点、基地选择、教程、月度结算面板、`?base=` 调试入口均正常。
+9. 开局 `state.cities` 仅含基地、`state.fleet` 为空、`state.cash = 10000 + buff.cash`；地图与候选列表不出现任何免费开放的额外站点，初始候选 ≤4 座且按方向各 1。
+10. 基地自带产出与 1 条初始需求，开局保底 2–3 条需求中至少 1 条可由「基地 + 一次购买」满足；初始资金足以完成一次最低启动（买 1 城 + 买 1 车 + 发车）并容错 2–3 次失误。
 
 ---
 
@@ -224,7 +243,7 @@ maintain  = cities.length*15 + fleet.length*200 + 列车总节数*40
 state.discovered = [];   // 所有阵营已开城市的并集，graph()/pathBetween()/syncGameLines() 的唯一节点集
 state.owner = {};        // { stationId: 'player' | 'ai1' | 'ai2' | 'ai3' }
 state.ai = [             // 3 个 AI 阵营
-  { id:'ai1', name, color, home, cities:[], cash:6000,
+  { id:'ai1', name, color, home, cities:[home], cash:10000,
     intent:null, takeoverCooldown:0, rentMonth:0 }
 ];
 state.month / cash / fleet / train / capacity  // 玩家侧沿用，不并入 actors 通用结构
@@ -237,8 +256,9 @@ state.month / cash / fleet / train / capacity  // 玩家侧沿用，不并入 ac
 ## 10.3 AI 开局与扩张
 
 - **选点**：从 `AI_BASES` 里确定性地选出 3 个，条件为距玩家基地 `≥1500km`（`geoKm()`），且 AI 彼此 `≥800km`；若候选不足则放宽距离并取最远组合。
-- **开局**：每个 AI 用与玩家相同的 `initialCities()` 规则（`RING_PER_DIR=3`、`START_RADIUS_KM=120`）开一圈小站，初始资金 6000，同等级开局；开局不拥有枢纽。
+- **开局**：AI 必须与玩家**完全对称**——每个 AI 只有自己的基地一座城（`cities:[home]`）、初始资金 10000、无免费一圈小站、无列车；基地同样自带产出与 1 条初始需求。开局不拥有枢纽。不得保留旧的 `initialCities()` 一圈免费站，否则 AI 白得领土破坏对称。
 - **每月预算**：`budget = min(cash * 0.35, 3000)`，每月最多买 2 座城。扩张使用与玩家相同的 `cityPrice()` 及 150km 邻接判定，用 `byDirection(list, perDir=2)` 保证四面均匀而非一条线冲到底。
+- **节奏校准**：因双方起点都缩到单城，边界相遇会明显后移。需按 60 月终局校准扩张速度（如前 10 月允许每月 3 城或提高预算上限），确保中期仍能形成争夺；这是实现后必须实测的调参项。
 - **确定性优先级**（同级按站点 id 字典序打破平局）：
   1. 未占领、与己方领土相邻、且 `produce` 为己方领土内缺失的货种；
   2. 未占领、相邻、`tier` 更高；
@@ -298,7 +318,7 @@ state.month / cash / fleet / train / capacity  // 玩家侧沿用，不并入 ac
 
 ## 10.10 验收标准
 
-1. 开局 3 个 AI 均与玩家相距 ≥1500km、彼此 ≥800km，各有一圈初始小站与 6000 资金；前若干月互不接触。
+1. 开局 3 个 AI 均与玩家相距 ≥1500km、彼此 ≥800km，各自只有基地一座城与 10000 资金、无免费小站、无列车（与玩家完全对称）；前若干月互不接触。
 2. `state.cities`、`state.ai[i].cities`、`state.discovered`、`state.owner` 四者始终一致；任何买断后不变量校验通过。
 3. 买断只改归属和现金：在途列车、需求条目、库存、区间占用、截止时间全部不变；需求仍可由任意阵营服务。
 4. AI 意图提前一个月可见且可被玩家抢先买断作废；冷却与接触条件生效；AI 买玩家城市时价款到账。
