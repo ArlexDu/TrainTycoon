@@ -1,14 +1,7 @@
 # Tasks: add-ai-territory-contest
 
-> 前置条件：`docs/requirements-order-driven.md` 第 1–9 章（v1 订单驱动核心，含「开局规则变更」）已实现并通过验收。
+> 前置条件：`implement-order-driven-core` 提案已完成并通过验收（含 `startup-state` 的单城开局对称状态）。
 > 每组按顺序执行；同一组内可并行。
-
-## 0. 前置校验：开局规则对齐
-> 属于 v1 改造，但 v2 的对称性与节奏校准依赖它，开工前必须先确认。
-- [ ] 0.1 `initialCities()` 只返回基地、`ensureNational()` 不再补圈；`state.cash = 10000 + buff.cash`、`state.fleet = []`。
-- [ ] 0.2 商店新增「购买列车」项与 `trainPrice() = 1600 + 600 * fleet.length`，与换代分开；郑州 buff 的额外车底改为等值初始资金。
-- [ ] 0.3 `cityCandidates()` 开局用 `perDir=1` 且最多 4 座，已解锁 5 城后放宽；`registerNational()` 保证基地 150km 圈内有配对货种；开局保底 2–3 条需求。
-- [ ] 0.4 基地自带 `produce`/`rate`/`stock` 与 1 条初始需求；`index.html` 的 `start-sub`、`BASES[].lines`、`src/tutorial.js` 前几步与图例文案同步。
 
 ## 1. 数据层与阵营定义
 - [ ] 1.1 `data/network.js` 新增 `AI_BASES`（候选基地 id/name/color/坐标）并导出到 `NETWORK`；`registerNational()` 生成的站点补默认 `owner:null`。
@@ -51,7 +44,7 @@
 - [ ] 6.6 `style.css` 补阵营环/晕染/对手面板/事件列表样式；`src/tutorial.js` 补「看领地与租费」一步并更新相关文案。
 
 ## 7. 验证
-- [ ] 7.1 对照 `specs/` 下五份 delta spec（含 `startup-state`）的场景逐条自测，并对照 `docs/requirements-order-driven.md` 第 7 章与 10.10 的验收标准。
+- [ ] 7.1 对照 `specs/` 下四份 delta spec 的场景逐条自测，并对照 `docs/requirements-order-driven.md` 10.10 的验收标准。
 - [ ] 7.2 长跑 60 月自动运行，确认无异常、无徽标重叠、无归属不一致、AI 现金与租费上限不越界。
 - [ ] 7.3 回归 v1：订单生成/交付、派车装载分配、列车等级车厢数、列车与城市购买、单城开局与候选收敛、基地初始供需与需求保底、站点解锁、基地选择、`?base=`、`reset()`、教程、月度结算、MapLibre 底图与真实线网走行；确认玩家与 3 个 AI 开局完全对称。
 - [ ] 7.4 确认全库无 `Math.random`，同开局同操作序列结果一致；`read_lints` 无新增错误。

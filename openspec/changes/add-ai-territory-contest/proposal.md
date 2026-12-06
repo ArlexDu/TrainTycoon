@@ -21,11 +21,11 @@
 - `territory-ui`：阵营可视化、对手面板、通知与详情卡扩展。
 
 ### Modified Capabilities
-- v1 的 `advance()` 月度闭环、`cityCandidates()`/`buyCity()`、`economics()`/`estimate()`/`deliver()`、`syncGameLines()`、`stations()`、教程与图例。
+- `implement-order-driven-core` 的 `orders-and-dispatch`（交付结算增加租费）、`territory-ownership` 依赖的 `cityCandidates()`/`buyCity()`、`map-supply-display`（阵营环与 LOD 扩展）、`economy-and-timeline`（结算明细）。
 
 ## Impact
 - 主要文件：`src/game.js`、`data/network.js`、`src/map.js`、`src/ui.js`、`index.html`、`style.css`、`src/tutorial.js`。
-- 依赖顺序：**必须在 v1 订单驱动核心完成后实施**；本提案依赖 `discovered/owned` 拆分与交付结算，核心未定型即动会返工。
+- 依赖顺序：**必须在 `implement-order-driven-core` 完成后实施**；本提案依赖其定型的交付结算、城市集合与开局对称状态，核心未定型即动会返工。
 - 数据文件 `data/national/*.json` 不改；`vendor/` 不改。
 - 不引入新依赖、构建步骤或持久化。
 
@@ -33,4 +33,4 @@
 AI 完整派车/订单模拟、共享区间容量的堵线战、竞价拍卖、宣战/联盟/外交、AI 主动升级列车、随机事件、存档、联机。
 
 ## Reference
-详细设计、公式、数值与验收标准见 `docs/requirements-order-driven.md` 的「v2 后期模块：AI 阵营与领土争夺」章节。冲突时以该文档为准。
+详细设计、公式、数值与验收标准见 `docs/requirements-order-driven.md` 的「v2 后期模块：AI 阵营与领土争夺」章节。冲突时以该文档为准。开局规则与核心玩法见 `implement-order-driven-core` 提案及其 `startup-state` spec。
