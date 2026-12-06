@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>轨道经营 · 全国铁路模拟经营原型</title>
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">▦</span>
+      <span>轨道经营<span class="brand-en"> / RAIL TYCOON</span></span>
+      <span class="ver">v0.1 原型</span>
+    </div>
+    <div class="stats" id="stats"></div>
+  </header>
+
+  <main>
+    <section class="map-wrap">
+      <div id="map"></div>
+      <canvas id="overlay"></canvas>
+      <div class="map-overlay">
+        <div class="map-title">全国铁路运行图 <span id="map-sub"></span></div>
+        <div class="legend">
+          <span><i class="sw owned"></i>已解锁城市间可经营区间</span>
+          <span><i class="sw locked"></i>未解锁城市</span>
+          <span><i class="sw selected"></i>选中车次线路</span>
+          <span><i class="sw hub"></i>基地 / 枢纽</span>
+          <span><i class="sw train"></i>体素列车 / 货物</span>
+        </div>
+      </div>
+      <div class="map-tools">
+        <button class="mini" id="zoom-in" title="放大">＋</button>
+        <button class="mini" id="zoom-out" title="缩小">−</button>
+        <button class="mini" id="zoom-reset" title="重置视图">⤢</button>
+        <span class="dim" id="zoom-label">100%</span>
+      </div>
+      <div class="map-hint" id="map-hint">OpenFreeMap 真实底图 + 全国 GTFS 线网 · Z9 起显示真实站名（看右下角 Z 值）· 点亮色城市编行程，橙色虚线框可解锁</div>
+      <div class="toast" id="toast"></div>
+    </section>
+
+    <aside class="side">
+      <div class="panel">
+        <div class="panel-head"><span>01 / 行程编排</span><span class="panel-tag">ROUTE</span></div>
+        <div class="panel-body">
+          <div class="field-label">站点序列 <span class="dim">（点击地图追加，自动补全路径）</span></div>
+          <div class="chips" id="route-chips"><span class="empty">尚未选择站点</span></div>
+          <div class="row-btn">
+            <button class="mini" id="route-undo">撤销一站</button>
+            <button class="mini" id="route-clear">清空</button>
+          </div>
+
+          <div class="field-label">载运货种</div>
+          <div class="seg" id="cargo-seg"></div>
+
+          <div class="field-label">车底编组 <b id="cars-val">3</b> 节 <span class="dim" id="cars-cap"></span></div>
+          <input type="range" id="cars-range" min="2" max="6" value="3" step="1">
+
+          <div class="field-label">每月班次 <b id="freq-val">3</b> 次 <span class="dim" id="freq-cap"></span></div>
+          <input type="range" id="freq-range" min="1" max="6" value="3" step="1">
+
+          <div class="estimate" id="estimate"></div>
+          <button class="primary" id="launch-btn">开行班列</button>
+
+          <div class="field-label spaced">在营班列 <span class="dim" id="fleet-count"></span></div>
+          <div class="fleet" id="fleet"></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><span>02 / 财富与升级</span><span class="panel-tag">UPGRADE</span></div>
+        <div class="panel-body">
+          <div class="field-label">城市解锁 <span class="dim">（按距已解锁城市的距离逐城开放）</span></div>
+          <div class="shop" id="city-shop"></div>
+          <div class="field-label spaced">车辆换代</div>
+          <div class="shop" id="train-shop"></div>
+          <div class="field-label spaced">设施改造</div>
+          <div class="shop" id="facility-shop"></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><span>03 / 月度结算</span><span class="panel-tag">LEDGER</span></div>
+        <div class="panel-body"><div class="ledger" id="ledger"><span class="empty">尚未结算，点击底部「推进一月」。</span></div></div>
+      </div>
+    </aside>
+  </main>
+
+  <footer class="timeline">
+    <div class="timeline-head">
+      <span>运行图节拍条 <span class="dim">/ TIMETABLE</span></span>
+      <span class="dim" id="timetable-hint">每条班列按真实站间耗时循环</span>
+    </div>
+    <div class="timeline-rows" id="timeline-rows"></div>
+    <div class="controls">
+      <button class="primary" id="advance">推进一月 ▶</button>
+      <button class="mini" id="auto">自动运行</button>
+      <button class="mini" id="tutorial-btn">教程</button>
+      <button class="mini" id="reset">重置</button>
+      <span class="dim" id="clock"></span>
+    </div>
+  </footer>
+</div>
+
+<div id="start-screen" class="overlay">
+  <div class="start-box">
+    <div class="start-head"><span class="brand-mark">▦</span> 选择你的基地城市 <span class="ver">开局</span></div>
+    <div class="start-sub">全国铁路网已在地图上，开局会自动开放基地周边的几座城市。基地决定你的起步位置与专属加成 —— 之后按距离逐城解锁、换车、加挂车厢。</div>
+    <div class="base-cards" id="base-cards"></div>
+    <div class="start-foot">
+      <span class="dim" id="start-info">点击一张卡片查看加成</span>
+      <button class="primary" id="start-btn" disabled>开始经营 ▶</button>
+    </div>
+  </div>
+</div>
+
+<div id="tutorial" class="tutorial hidden">
+  <div class="tut-head"><span id="tut-step">01 / 08</span><button id="tut-skip">跳过教程</button></div>
+  <div class="tut-title" id="tut-title"></div>
+  <div class="tut-body" id="tut-body"></div>
+  <div class="tut-goal" id="tut-goal"></div>
+  <button class="primary" id="tut-next">下一步 ▶</button>
+</div>
+
+<script src="vendor/maplibre-gl.js"></script>
+<script src="data/network.js"></script>
+<script src="src/game.js"></script>
+<script src="src/map.js"></script>
+<script src="src/ui.js"></script>
+<script src="src/tutorial.js"></script>
+</body>
+</html>
