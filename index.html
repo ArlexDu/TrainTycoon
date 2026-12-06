@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>轨道经营 · 全国铁路模拟经营原型</title>
+<title>火车大亨 · 全国铁路订单经营</title>
 <link rel="stylesheet" href="vendor/maplibre-gl.css">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -12,7 +12,7 @@
   <header class="topbar">
     <div class="brand">
       <span class="brand-mark">▦</span>
-      <span>轨道经营<span class="brand-en"> / RAIL TYCOON</span></span>
+      <span>火车大亨<span class="brand-en"> / TRAIN TYCOON</span></span>
       <span class="ver">v0.1 原型</span>
     </div>
     <div class="stats" id="stats"></div>
@@ -46,7 +46,6 @@
         <select class="mini" id="filter-cargo" title="按货种筛选"><option value="">全货种</option></select>
       </div>
       <div class="map-hint" id="map-hint">地图徽标 = 产出色块(库存) / 需求圆点(欠量) · 点站点看详情 · 需求板接单后派车 · 橙色虚线框可解锁</div>
-      <div id="station-card" class="station-card hidden"></div>
       <div class="toast" id="toast"></div>
     </section>
 
@@ -76,11 +75,22 @@
       </div>
 
       <div class="panel">
-        <div class="panel-head"><span>03 / 财富与升级</span><span class="panel-tag">UPGRADE</span></div>
+        <div class="panel-head"><span>03 / 站点</span><span class="panel-tag">STATIONS</span></div>
         <div class="panel-body">
-          <div class="field-label">周边站点解锁 <span class="dim">（按东南西北方向、距已解锁站点的距离逐站开放）</span></div>
-          <div class="shop" id="city-shop"></div>
-          <div class="field-label spaced">车辆换代</div>
+          <div class="tabs">
+            <button class="tab on" data-tab="owned">已有站点</button>
+            <button class="tab" data-tab="buy">可购买站点</button>
+          </div>
+          <div class="shop" id="owned-stations-list"></div>
+          <div class="shop hidden" id="city-shop"></div>
+          <div class="station-detail hidden" id="station-detail"></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><span>04 / 财富与升级</span><span class="panel-tag">UPGRADE</span></div>
+        <div class="panel-body">
+          <div class="field-label">车辆换代</div>
           <div class="shop" id="train-shop"></div>
           <div class="field-label spaced">车队与设施</div>
           <div class="shop" id="facility-shop"></div>
@@ -88,7 +98,7 @@
       </div>
 
       <div class="panel">
-        <div class="panel-head"><span>04 / 月度结算</span><span class="panel-tag">LEDGER</span></div>
+        <div class="panel-head"><span>05 / 月度结算</span><span class="panel-tag">LEDGER</span></div>
         <div class="panel-body"><div class="ledger" id="ledger"><span class="empty">尚未结算，点击底部「推进一月」。</span></div></div>
       </div>
     </aside>
@@ -112,8 +122,19 @@
 
 <div id="start-screen" class="overlay">
   <div class="start-box">
-    <div class="start-head"><span class="brand-mark">▦</span> 选择你的基地城市 <span class="ver">开局</span></div>
-    <div class="start-sub">全国铁路网已在地图上，开局会自动开放基地周围的一圈小站点。看地图上的产出与需求 → 在需求板接单 → 分配车厢发车 → 交付赚钱，再按距离逐站解锁扩张。</div>
+    <div class="start-head"><span class="brand-mark">▦</span> 选择基地 <span class="ver">开局</span></div>
+    <div class="start-sub">默认按你的 IP 所在地推荐周边一个单线小站作基地，也可以直接搜索任意站点；下方另备东 / 南 / 西 / 北 四座预设小城。开局自动开放基地周围一圈小站点 → 需求板接单 → 分配车厢发车 → 交付赚钱，再按距离逐站解锁扩张。</div>
+    <div class="start-extra">
+      <div class="start-col">
+        <div class="field-label">根据 IP 所在地推荐</div>
+        <div id="ip-base"><span class="dim">正在定位…</span></div>
+      </div>
+      <div class="start-col">
+        <div class="field-label">搜索站点作为基地</div>
+        <input id="base-search" type="text" placeholder="输入站名关键字，如 富海 / 镇江" autocomplete="off">
+        <div id="base-results" class="base-results"><span class="dim">输入站名即可选择基地</span></div>
+      </div>
+    </div>
     <div class="base-cards" id="base-cards"></div>
     <div class="start-foot">
       <span class="dim" id="start-info">点击一张卡片查看加成</span>

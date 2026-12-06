@@ -105,31 +105,31 @@
     { id:'emu',      name:'动车组',   speed:1.85, haul:6, costKm:1.45, price:9000, color:'#f2e6c9', electricOnly:true }
   ];
 
-  // 开局基地：改变初始可行域（送一条起始短线）+ 一项特色 buff 与一项辅助 buff
+  // 开局基地：东 / 南 / 西 / 北 四座小城，各送一圈周边小站点 + 一项特色 buff 与一项辅助 buff
   var BASES = [
     {
-      id:'beijing', name:'北京', title:'枢纽中枢', icon:'▣', corridor:'jinghu_north',
-      desc:'从华北起步，周边小站点密集，向北、向南都容易逐站扩张。区间容量宽裕，适合多班次开局。',
+      id:'east', name:'镇江', title:'东部小城', icon:'▣', lon:119.43, lat:32.20,
+      desc:'从华东水乡起步，周边市镇密集、短途订单多。区间容量宽裕，适合多单并行。',
       buff:{ capacity:2, corridorDiscount:0.90 },
-      lines:['开局开放：北京周围一圈小站点','区间容量 +2（每站点区间每月 6 班）','站点解锁 9 折']
+      lines:['开局：东部小城 镇江 + 周边一圈站点','区间容量 +2','站点解锁 9 折']
     },
     {
-      id:'shanghai', name:'上海', title:'制造中心', icon:'▤', corridor:'home_shanghai',
-      desc:'沪宁段城市密集、电子产业集中，短编组高频次的顺向货流最容易起步。',
+      id:'south', name:'衡阳', title:'南部小城', icon:'▤', lon:112.63, lat:26.89,
+      desc:'从湘南起步，电子产业集中，短途高值订单最容易起步。',
       buff:{ cargo:{ electronics:1.30 }, cash:1500 },
-      lines:['开局开放：上海周围一圈小站点','电子产品收益 +30%','初始资金 +1,500']
+      lines:['开局：南部小城 衡阳 + 周边一圈站点','电子产品收益 +30%','初始资金 +1,500']
     },
     {
-      id:'zhengzhou', name:'郑州', title:'中原集散', icon:'▥', corridor:'home_zhengzhou',
-      desc:'陇海与京广交汇处，牵引成本更低且启动资金更充裕，适合多线并行接单。',
+      id:'west', name:'宝鸡', title:'西部小城', icon:'▥', lon:107.15, lat:34.37,
+      desc:'从关中西部起步，牵引成本更低且启动资金充裕，适合向外围长线扩张。',
       buff:{ cost:0.85, cash:1200 },
-      lines:['开局开放：郑州周围一圈小站点','里程牵引成本 −15%','初始资金 +1,200']
+      lines:['开局：西部小城 宝鸡 + 周边一圈站点','里程牵引成本 −15%','初始资金 +1,200']
     },
     {
-      id:'chengdu', name:'成都', title:'西部开局', icon:'▦', corridor:'home_chengdu',
-      desc:'从西南起步，扩张成本更低，煤炭货流有加成。提示：把煤炭从贵阳反向运回成都才是顺向货流。',
+      id:'north', name:'齐齐哈尔', title:'北部小城', icon:'▦', lon:123.99, lat:47.34,
+      desc:'从东北北部起步，扩张成本更低，煤炭货流有加成，适合大宗慢线。',
       buff:{ corridorDiscount:0.80, cargo:{ coal:1.20 } },
-      lines:['开局开放：成都周围一圈小站点','站点解锁 8 折','煤炭收益 +20%']
+      lines:['开局：北部小城 齐齐哈尔 + 周边一圈站点','站点解锁 8 折','煤炭收益 +20%']
     }
   ];
 
@@ -139,7 +139,21 @@
   function registerNational(feed) {
     REAL.length = 0;
     Object.keys(realById).forEach(function (k) { delete realById[k]; });
-    (feed.stations || []).forEach(function (r, i) {
+    // 车次停靠次数 ≤2 视为「单线小站」，用于 IP 推荐基地
+    var stops = feed.stations || [], trips = new Float32Array(stops.length);
+    // 同一车次里相邻停靠的站点互为「线路相邻」，用于可购买站点判定
+    var lineAdj = [];
+    (feed.trips || []).forEach(function (t) {
+      var ss = t[4] || [];
+      (t[4] || []).forEach(function (r) { if (r && r[0] < trips.length) trips[r[0]]++; });
+      for (var k = 1; k < ss.length; k++) {
+        var a = ss[k - 1] && ss[k - 1][0], b = ss[k] && ss[k][0];
+        if (a === undefined || b === undefined || a === b || a >= stops.length || b >= stops.length) continue;
+        (lineAdj[a] || (lineAdj[a] = {}))[b] = 1;
+        (lineAdj[b] || (lineAdj[b] = {}))[a] = 1;
+      }
+    });
+    stops.forEach(function (r, i) {
       var lon = Number(r[1]), lat = Number(r[2]), best = STATIONS[0], bestIdx = 0, bd = Infinity;
       STATIONS.forEach(function (h, hi) {
         var dx = (h.lon - lon) * Math.cos((h.lat + lat) * Math.PI / 360) * 111;
@@ -151,7 +165,9 @@
       var st = { id:'g' + i, name:String(r[0]), lon:lon, lat:lat, tier:3,
         produce:CARGO_IDS[(i + bestIdx) % CARGO_IDS.length],
         rate:rate, stock:rate * 3, stockCap:rate * 3, demands:[],
-        hub:best.id, idx:i, real:true };
+        hub:best.id, idx:i, real:true, importance:trips[i],
+        singleLine:trips[i] > 0 && trips[i] <= 2,
+        neighbors:Object.keys(lineAdj[i] || {}).map(Number) };
       REAL.push(st); realById[st.id] = st;
     });
     return REAL;

@@ -8,7 +8,7 @@
   var uid = 0, demandUid = 0;
 
   // 站点解锁：以「距已解锁站点的距离」为唯一成长门槛，实体是全国 GTFS 真实小站点
-  var RING_PER_DIR = 3;        // 东/南/西/北 每方向挑 3 个小站点
+  // 东/南/西/北 每方向按「近 / 中 / 远」三层各取 1 个小站点（见 initialCities）
   var RING_MIN_KM = 1;         // 只跳过与基地几乎重合的站点
   var START_RADIUS_KM = 120;   // 开局一圈的最远半径
   var UNLOCK_RANGE_KM = 150;   // 一次可解锁的最远距离（从任意已解锁站点算起）
@@ -66,17 +66,29 @@
     if (!N.real.length) return null;
     var exact = N.real.filter(function (s) { return s.name === b.name; })[0];
     if (exact) return exact;
-    var hub = station(b.id), best = null, bd = Infinity;
-    N.real.forEach(function (s) { var d = geoKm(hub, s); if (d < bd) { bd = d; best = s; } });
+    var center = b.lon !== undefined ? { lon:b.lon, lat:b.lat } : station(b.id);
+    if (!center) return null;
+    var best = null, bd = Infinity;
+    N.real.forEach(function (s) { var d = geoKm(center, s); if (d < bd) { bd = d; best = s; } });
     return best;
   }
   function isHubStation(s) {
     return N.stations.some(function (h) { return h.name === s.name; });
   }
+  // GTFS 站点尚未异步载入时，先用最近的演示枢纽兜底，ensureNational() 之后再换掉
+  function fallbackCity(b) {
+    var center = b.lon !== undefined ? { lon:b.lon, lat:b.lat } : station(b.id);
+    var best = N.stations[0], bd = Infinity;
+    N.stations.forEach(function (s) {
+      var d = center ? geoKm(center, s) : 0;
+      if (d < bd) { bd = d; best = s; }
+    });
+    return best.id;
+  }
   // 开局免费开放基地 + 东/南/西/北 四个方向各若干真实站点
   function initialCities(b) {
     var home = homeStation(b);
-    if (!home) return [b.id];
+    if (!home) return [fallbackCity(b)];
     var bucket = { '东':[], '南':[], '西':[], '北':[] };
     N.real.forEach(function (s) {
       if (s.id === home.id || isHubStation(s)) return;
@@ -84,10 +96,17 @@
       if (km < RING_MIN_KM || km > START_RADIUS_KM) return;
       bucket[direction(home, s)].push({ id:s.id, km:km });
     });
-    var ring = [];
+    var ring = [], bands = [25, 70, START_RADIUS_KM];
+    // 近层可以是紧贴基地的车站（如 北京东），中/远层必须是向外铺开的小城市，
+    // 这样东南西北四个方向都有一圈，而不是名额全被城区车站占掉
     DIRS.forEach(function (d) {
-      bucket[d].sort(function (x, y) { return x.km - y.km; });
-      bucket[d].slice(0, RING_PER_DIR).forEach(function (x) { ring.push(x); });
+      var list = bucket[d].sort(function (x, y) { return x.km - y.km; });
+      var lo = 0;
+      bands.forEach(function (hi) {
+        var one = list.filter(function (x) { return x.km >= lo && x.km <= hi; })[0];
+        if (one) ring.push(one);
+        lo = hi + 0.001;
+      });
     });
     ring.sort(function (x, y) { return x.km - y.km; });
     return [home.id].concat(ring.map(function (x) { return x.id; }));
@@ -97,18 +116,27 @@
     var disc = buff.cityDiscount || buff.corridorDiscount || 1;
     return Math.max(100, Math.round((120 + km * 3) * disc / 50) * 50);
   }
+  // 可购买站点必须是与某个已解锁站点在同一车次线路上相邻的站点
   function cityCandidates() {
-    var out = [], unlocked = {};
+    var out = [], unlocked = {}, adjacentFrom = {};
     state.cities.forEach(function (id) { unlocked[id] = 1; });
-    N.real.forEach(function (s) {
-      if (unlocked[s.id]) return;
+    state.cities.forEach(function (id) {
+      var s = station(id);
+      if (!s || !s.neighbors) return;
+      s.neighbors.forEach(function (j) {
+        var k = 'g' + j;
+        if (!unlocked[k] && !adjacentFrom[k]) adjacentFrom[k] = id;
+      });
+    });
+    Object.keys(adjacentFrom).forEach(function (key) {
+      var s = station(key);
+      if (!s || unlocked[key]) return;
       if (isHubStation(s) && state.cities.length < 40) return;
-      var n = distanceToUnlocked(s.id, state.cities);
-      if (n.km > UNLOCK_RANGE_KM) return;
-      var from = station(n.from);
-      out.push({ id:s.id, name:s.name, km:Math.round(n.km), from:from.name,
-        dir:direction(from, s), price:cityPrice(n.km), tier:s.tier,
-        produce:s.produce, stock:s.stock });
+      var from = station(adjacentFrom[key]), km = geoKm(from, s);
+      if (km > UNLOCK_RANGE_KM) return;
+      out.push({ id:s.id, name:s.name, km:Math.round(km), from:from.name,
+        dir:direction(from, s), price:cityPrice(km), tier:s.tier,
+        produce:s.produce, stock:s.stock, lineNeighbor:true });
     });
     return out.sort(function (a, b) { return a.km - b.km; });
   }
@@ -216,7 +244,11 @@
     var cities = state.cities;
     if (initial) cities.forEach(function (id) { station(id).demands = []; });
     var count = initial ? 3 : Math.min(5, Math.max(2, Math.round(cities.length / 6)));
-    var cargoIds = Object.keys(N.cargo);
+    var cargoIds = Object.keys(N.cargo), stocked = {};
+    cities.forEach(function (id) {
+      var s = station(id);
+      if (s.produce && s.stock > 0) stocked[s.produce] = 1;
+    });
     for (var k = 0; k < count; k++) {
       var seed = state.month + ':' + k + ':' + cities.length + ':' + cities.join(',');
       var cid = pick(cities, 'city:' + seed);
@@ -226,7 +258,8 @@
       st.demands.forEach(function (d) { used[d.cargo] = 1; });
       var choices = cargoIds.filter(function (c) { return !used[c]; });
       if (!choices.length) continue;
-      var cargo = pick(choices, 'cargo:' + seed + cid);
+      var local = choices.filter(function (c) { return stocked[c]; });
+      var cargo = pick(local.length ? local : choices, 'cargo:' + seed + cid);
       var qty = 2 + hash('qty:' + seed + cid) % 6;
       var lead = 3 + hash('due:' + seed + cid) % 4;
       var due = state.month + lead;
@@ -445,8 +478,40 @@
     });
   }
 
+  // 离指定坐标最近的单线小站（IP 推荐基地）
+  function nearestSingleStation(lon, lat) {
+    var center = { lon:lon, lat:lat }, best = null, bd = Infinity;
+    N.real.forEach(function (s) {
+      if (!s.singleLine) return;
+      var d = geoKm(center, s);
+      if (d < bd) { bd = d; best = s; }
+    });
+    return best;
+  }
+  function searchStations(keyword, limit) {
+    var k = String(keyword || '').trim();
+    if (!k || !N.real.length) return [];
+    var out = [];
+    N.real.forEach(function (s) {
+      if (s.name.indexOf(k) < 0) return;
+      out.push({ id:s.id, name:s.name, lon:s.lon, lat:s.lat,
+        singleLine:!!s.singleLine, importance:s.importance || 0 });
+    });
+    return out.sort(function (a, b) {
+      return (b.singleLine ? 1 : 0) - (a.singleLine ? 1 : 0) || a.importance - b.importance;
+    }).slice(0, limit || 8);
+  }
+  function customBaseFor(s) {
+    return { id:'custom', name:s.name, title:'自选小站', icon:'▣',
+      lon:s.lon, lat:s.lat, stationId:s.id,
+      desc:'以 ' + s.name + ' 为基地开局，无额外加成。', buff:{},
+      lines:['开局：自选小站 ' + s.name + ' + 周边一圈站点','无额外加成','按距离逐站解锁'] };
+  }
   function init(baseId) {
-    var b = base(baseId || (state && state.base ? state.base.id : N.bases[0].id));
+    var b;
+    if (baseId && N.realById[baseId]) b = customBaseFor(N.realById[baseId]);
+    else if (!baseId && state && state.base && state.base.id === 'custom') b = state.base;
+    else b = base(baseId || (state && state.base ? state.base.id : N.bases[0].id));
     var buff = b.buff || {};
     state = {
       base: b,
@@ -569,6 +634,7 @@
     acceptOrder: acceptOrder, removeOrder: removeOrder, selectOrder: selectOrder, setDraftTrain: setDraftTrain,
     estimate: estimate, dispatch: dispatch, cancelTrip: cancelTrip,
     buyCity: buyCity, buyTrain: buyTrain, buyFacility: buyFacility, facilityList: facilityList,
-    netWorth: netWorth, advance: advance, reset: init
+    netWorth: netWorth, advance: advance, reset: init,
+    nearestSingleStation: nearestSingleStation, searchStations: searchStations, initStation: init
   };
 })(window);

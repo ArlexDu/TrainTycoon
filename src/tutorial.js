@@ -3,8 +3,9 @@
   'use strict';
   var G = global.Game, N = global.NETWORK;
   function el(id) { return document.getElementById(id); }
+  function esc(s) { return String(s).replace(/[&<>"]/g, ''); }
 
-  var selected = null, step = -1, marks = {}, snapshot = null, focusEl = null;
+  var selected = null, step = -1, marks = {}, snapshot = null, focusEl = null, ipTried = false;
 
   var STEPS = [
     {
@@ -13,8 +14,8 @@
       focus: '#map', goal: '这一步先认识地图，点「下一步」继续。'
     },
     {
-      title: '你的基地与一圈小站点',
-      body: '开局免费开放基地东、南、西、北四个方向的一圈小站点。每个站只产一种货，每月按产量补库存；一个站最多同时挂 2 条需求。点站点可看详情卡。',
+      title: '你的小城与一圈小站点',
+      body: '基地可以是 IP 推荐的单线小站、搜索到的任意站点，或东 / 南 / 西 / 北 四座预设小城；开局免费开放它周围四个方向的一圈小站点。每个站只产一种货，每月按产量补库存；一个站最多同时挂 2 条需求。点站点可看详情卡。',
       focus: '#stats', goal: '顶栏显示资金、月份、待满足需求、在途列车与已解锁站点。'
     },
     {
@@ -56,6 +57,58 @@
       focus: null, goal: '小提示：底部「重置」保留当前基地重开，「教程」可随时重看。'
     }
   ];
+
+  // 统一开局入口：预设小城 id、IP 推荐 / 搜索到的真实站点 id 都可传入
+  function begin(id) {
+    el('start-screen').classList.add('hidden');
+    G.init(id);
+    global.GameMap.focusHome();
+    start();
+    global.UI.toast('基地已选定：' + G.state.base.name + ' · ' + G.state.base.title);
+  }
+  // IP 定位 → 附近单线小站；失败时退回搜索 / 预设小城
+  function initIpBase() {
+    if (ipTried) return;
+    if (!N.real.length) { G.onChange(function () { if (N.real.length) initIpBase(); }); return; }
+    ipTried = true;
+    var box = el('ip-base'), ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 3500);
+    fetch('https://ipwho.is/', ctrl ? { signal:ctrl.signal } : undefined)
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        clearTimeout(timer);
+        if (!j || !isFinite(j.latitude) || !isFinite(j.longitude)) throw new Error('bad ip');
+        var st = G.nearestSingleStation(j.longitude, j.latitude);
+        if (!st) throw new Error('no station');
+        var place = j.city || j.region || '当前网络';
+        box.innerHTML = '<div class="ip-card" data-ip-base="' + esc(st.id) + '">' +
+          '<div class="bc-top"><span class="bc-icon">⌖</span>' + esc(st.name) + '</div>' +
+          '<div class="bc-title">IP 所在地周边 · 单线小站</div>' +
+          '<div class="bc-desc">' + esc(place) + ' 附近，车次停靠 ≤2 的小站；点此以它为基地开局。</div></div>';
+      })
+      .catch(function () {
+        clearTimeout(timer);
+        box.innerHTML = '<span class="dim">IP 定位不可用，可搜索站点或选预设小城</span>';
+      });
+  }
+  function initSearch() {
+    var input = el('base-search'), out = el('base-results');
+    function render() {
+      var k = input.value.trim();
+      if (!k) { out.innerHTML = '<span class="dim">输入站名即可选择基地</span>'; return; }
+      if (!N.real.length) { out.innerHTML = '<span class="dim">站点数据加载中…</span>'; return; }
+      var list = G.searchStations(k, 8);
+      out.innerHTML = list.length ? list.map(function (s) {
+        return '<div class="search-hit" data-station="' + esc(s.id) + '">' + esc(s.name) +
+          (s.singleLine ? '<span class="dim"> 单线小站</span>' : '') + '</div>';
+      }).join('') : '<span class="dim">没有匹配的站点</span>';
+    }
+    input.oninput = render;
+    out.onclick = function (e) {
+      var c = e.target.closest('[data-station]');
+      if (c) begin(c.getAttribute('data-station'));
+    };
+  }
 
   function renderBaseCards() {
     el('base-cards').innerHTML = N.bases.map(function (b) {
@@ -133,26 +186,24 @@
 
   function init() {
     renderBaseCards();
-    el('start-btn').onclick = function () {
-      if (!selected) return;
-      el('start-screen').classList.add('hidden');
-      G.init(selected);
-      start();
-      global.UI.toast('基地已选定：' + G.state.base.name + ' · ' + G.state.base.title);
+    initIpBase();
+    initSearch();
+    el('ip-base').onclick = function (e) {
+      var c = e.target.closest('[data-ip-base]');
+      if (c) begin(c.getAttribute('data-ip-base'));
     };
+    el('start-btn').onclick = function () { if (selected) begin(selected); };
     el('tut-next').onclick = next;
     el('tut-skip').onclick = close;
     el('tutorial-btn').onclick = function () { start(); };
     G.onChange(checkProgress);
-    // 调试/分享入口：?base=beijing 直接以该基地开局
+    // 调试/分享入口：?base=east 直接以该基地开局
     var params = new URLSearchParams(global.location.search), auto = params.get('base');
-    if (auto && N.bases.some(function (b) { return b.id === auto; })) {
+    if (auto && (N.bases.some(function (b) { return b.id === auto; }) || N.realById[auto])) {
       selected = auto;
-      el('start-screen').classList.add('hidden');
-      G.init(auto);
+      begin(auto);
       var z = parseFloat(params.get('z')), lng = parseFloat(params.get('lng')), lat = parseFloat(params.get('lat'));
       if (isFinite(z) && isFinite(lng) && isFinite(lat)) global.GameMap.debugView(z, lng, lat);
-      start();
     }
   }
 

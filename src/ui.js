@@ -88,10 +88,24 @@
     el('fleet-count').textContent = st.trips.length + ' 在途 / ' + st.fleet.length + ' 列';
     el('fleet').innerHTML = st.trips.length ? st.trips.map(function (t) {
       var loco = G.fleetById(t.trainId);
-      return '<div class="fleet-item"><div class="name">' + esc(loco ? loco.name : t.id) +
+      var following = global.GameMap.followingTrip === t.id;
+      return '<div class="fleet-item' + (following ? ' sel' : '') + '" data-follow="' + t.id + '" title="点击跟随列车">' +
+        '<div class="name">' + esc(loco ? loco.name : t.id) +
         '<span class="sub">' + t.stops.length + ' 站 · ' + t.km + ' km · ETA ' + t.etaMonth + ' 月</span></div>' +
         '<button class="del" data-cancel="' + t.id + '" title="取消并丢弃货物">×</button></div>';
     }).join('') : '<span class="empty">暂无在途列车</span>';
+  }
+
+  function renderOwnedStations(st) {
+    el('owned-stations-list').innerHTML = st.cities.map(function (id) {
+      var s = G.station(id), c = N.cargo[s.produce];
+      var needs = s.demands.map(function (d) { return N.cargo[d.cargo].short + d.qty; }).join(' · ');
+      return '<div class="shop-item station-row" data-station-id="' + id + '" title="点击查看详情并定位">' +
+        '<span class="oi-dot" style="background:' + (c ? c.color : '#51627c') + '"></span>' +
+        '<div class="name">' + esc(s.name) + '<span class="sub">' + (c ? esc(c.short) : '—') + ' ' +
+        s.stock + '/' + s.stockCap + ' · 每月 +' + s.rate + (needs ? ' · 需 ' + esc(needs) : '') +
+        '</span></div>' + (id === st.home ? '<span class="dim">基地</span>' : '') + '</div>';
+    }).join('');
   }
 
   function renderShop(st) {
@@ -99,11 +113,11 @@
     el('city-shop').innerHTML = list.length ? list.map(function (c) {
       var cargo = N.cargo[c.produce];
       return '<div class="shop-item"><div class="name">' + esc(c.name) +
-        '<span class="sub">' + esc(c.dir) + ' · 距 ' + esc(c.from) + ' ' + c.km + ' km · 产 ' +
+        '<span class="sub">' + esc(c.dir) + ' · 与 ' + esc(c.from) + ' 线路相邻 ' + c.km + ' km · 产 ' +
         (cargo ? cargo.short : '—') + ' ' + c.stock + '</span></div>' +
         '<button class="buy" data-city="' + c.id + '"' + (st.cash >= c.price ? '' : ' disabled') + '>' +
         num(c.price) + '</button></div>';
-    }).join('') : '<span class="empty">周边已全部解锁，继续向远处扩张</span>';
+    }).join('') : '<span class="empty">暂无线路相邻的可购买站点</span>';
 
     var ti = G.trainIndex(st.train);
     el('train-shop').innerHTML = N.trains.map(function (t, i) {
@@ -159,8 +173,9 @@
     });
   }
 
-  function showStationCard(id) {
-    var st = G.state, s = G.station(id), card = el('station-card');
+  // 站点详情放在左侧 tab 面板下方，不再用地图浮层
+  function showStationDetail(id) {
+    var st = G.state, s = G.station(id), box = el('station-detail');
     if (!st || !s) return;
     var cargo = N.cargo[s.produce];
     var html = '<div class="sc-head">' + esc(s.name) + '<span class="dim">TIER ' + s.tier + '</span>' +
@@ -176,25 +191,26 @@
     html += '<div class="sc-actions"><button class="mini" data-sc-order="' +
       (s.demands[0] ? s.demands[0].id : '') + '"' + (s.demands.length ? '' : ' disabled') + '>接该站需求</button>' +
       '<button class="mini" data-sc-source="' + esc(id) + '"' + (cargo && s.stock ? '' : ' disabled') + '>从该站装货</button></div>';
-    card.innerHTML = html;
-    card.classList.remove('hidden');
-    el('sc-close').onclick = hideStationCard;
-    card.onclick = function (ev) {
+    box.innerHTML = html;
+    box.classList.remove('hidden');
+    el('sc-close').onclick = hideStationDetail;
+    box.onclick = function (ev) {
       var o = ev.target.closest('[data-sc-order]');
-      if (o && o.getAttribute('data-sc-order')) { G.acceptOrder(o.getAttribute('data-sc-order')); hideStationCard(); return; }
+      if (o && o.getAttribute('data-sc-order')) { G.acceptOrder(o.getAttribute('data-sc-order')); hideStationDetail(); return; }
       var src = ev.target.closest('[data-sc-source]');
       if (!src) return;
       var target = G.allDemands().filter(function (d) { return d.cargo === s.produce; })[0];
-      if (target) { G.acceptOrder(target.id); hideStationCard(); }
+      if (target) { G.acceptOrder(target.id); hideStationDetail(); }
       else toast('当前没有需要 ' + (cargo ? cargo.name : '该货') + ' 的订单', true);
     };
   }
-  function hideStationCard() { el('station-card').classList.add('hidden'); }
+  function hideStationDetail() { el('station-detail').classList.add('hidden'); }
+  var showStationCard = showStationDetail, hideStationCard = hideStationDetail;
 
   function renderAll(st) {
     if (!st) return;
     renderStats(st); renderDemandBoard(st); renderDispatch(st);
-    renderShop(st); renderLedger(st); renderTimeline(st);
+    renderOwnedStations(st); renderShop(st); renderLedger(st); renderTimeline(st);
   }
 
   function bind() {
@@ -222,10 +238,31 @@
     };
     el('fleet').onclick = function (e) {
       var b = e.target.closest('[data-cancel]');
-      if (b) G.cancelTrip(b.getAttribute('data-cancel'));
+      if (b) { G.cancelTrip(b.getAttribute('data-cancel')); return; }
+      var f = e.target.closest('[data-follow]');
+      if (f && global.GameMap.followTrip) global.GameMap.followTrip(f.getAttribute('data-follow'));
+    };
+    el('timeline-rows').onclick = function (e) {
+      var r = e.target.closest('[data-trip]');
+      if (r && global.GameMap.followTrip) global.GameMap.followTrip(r.getAttribute('data-trip'));
     };
     el('city-shop').onclick = function (e) {
       var b = e.target.closest('[data-city]'); if (b) G.buyCity(b.getAttribute('data-city'));
+    };
+    document.querySelector('.tabs').onclick = function (e) {
+      var b = e.target.closest('[data-tab]'); if (!b) return;
+      var which = b.getAttribute('data-tab');
+      Array.prototype.forEach.call(document.querySelectorAll('.tabs .tab'), function (t) {
+        t.classList.toggle('on', t.getAttribute('data-tab') === which);
+      });
+      el('owned-stations-list').classList.toggle('hidden', which !== 'owned');
+      el('city-shop').classList.toggle('hidden', which !== 'buy');
+    };
+    el('owned-stations-list').onclick = function (e) {
+      var b = e.target.closest('[data-station-id]'); if (!b) return;
+      var id = b.getAttribute('data-station-id');
+      if (global.GameMap.focusStation) global.GameMap.focusStation(id);
+      showStationDetail(id);
     };
     el('train-shop').onclick = function (e) {
       var b = e.target.closest('[data-train]'); if (b) G.buyTrain(b.getAttribute('data-train'));
@@ -253,6 +290,8 @@
     setInterval(updateTicks, 90);
   }
 
-  global.UI = { init: init, toast: toast, showStationCard: showStationCard, hideStationCard: hideStationCard };
+  global.UI = { init: init, toast: toast,
+    showStationCard: showStationCard, hideStationCard: hideStationCard,
+    showStationDetail: showStationDetail, hideStationDetail: hideStationDetail };
   init();
 })(window);

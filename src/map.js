@@ -9,7 +9,8 @@
   var railPathCache = {}, railFeatureCache = {}, routeGeomCache = {}, gameLinesSig = '';
   var featureKind = {};
   var cityCand = {}, cityCandSig = '';
-  var labelGrid = {}, filterMode = 'all', filterCargo = '';
+  var filterMode = 'all', filterCargo = '', focusedOrder = null, ownedSig = '';
+  var followTripId = null, followProgress = -1;
   var CELL_DEG = 0.2, Q = 0.005;
   var CARGO_VOX = {
     coal:        { base:'#6d6352', light:'#948872', dark:'#3f3930' },
@@ -100,17 +101,6 @@
     if (outline) { ctx.strokeStyle = outline; ctx.lineWidth = 1; ctx.strokeRect(X + .5, Y + .5, s - 1, s - 1); }
   }
 
-  function labelFree(x, y) {
-    var k = Math.floor(x / 72) + '|' + Math.floor(y / 20);
-    if (labelGrid[k]) return false;
-    labelGrid[k] = 1;
-    return true;
-  }
-  function demandText(s) {
-    return (s.demands || []).map(function (d) {
-      return (N.cargo[d.cargo] ? N.cargo[d.cargo].short : '?') + d.qty;
-    }).join(' · ');
-  }
   function filterHit(s) {
     var demands = s.demands || [];
     if (filterCargo) {
@@ -121,8 +111,8 @@
     if (filterMode === 'stock' && !s.stock) return false;
     return true;
   }
-  // L0 只画色块/角标，L1 紧凑数字，L2 站名 + 产出/需求明细
-  function badge(st, s, t, lod) {
+  // 徽标只画产出色块与需求圆点；站名由地图 symbol 图层显示
+  function badge(st, s, t) {
     var cargo = N.cargo[s.produce], demands = s.demands || [];
     if (cargo) {
       var X = Math.round(t.x), Y = Math.round(t.y);
@@ -137,49 +127,28 @@
       ctx.fillStyle = c.color; ctx.fill();
       if (d.due - st.month <= 2) { ctx.strokeStyle = '#d9645c'; ctx.lineWidth = 1; ctx.stroke(); }
     });
-    // 网格已被占用（含真实站名）时降级为 L0 小色块，避免文字堆叠
-    if (lod === 0 || !labelFree(t.x + 10, t.y - 12)) return;
-    var full = lod >= 2;
-    ctx.font = '10px monospace'; ctx.textAlign = 'left'; ctx.lineWidth = 3;
-    ctx.strokeStyle = 'rgba(8,20,32,.92)'; ctx.fillStyle = '#d8fff2';
-    var text = full
-      ? s.name + ' 产出 ' + s.stock + '/月' + s.rate + (demands.length ? ' 需 ' + demandText(s) : '')
-      : (cargo ? cargo.short : '—') + s.stock + (demands.length ? ' 需 ' + demandText(s) : '');
-    var x = Math.round(t.x) + 10, y = Math.round(t.y) - 12;
-    ctx.strokeText(text, x, y); ctx.fillText(text, x, y);
   }
-  function stations(st, dim) {
-    var z = map.getZoom(), lod = z < 6 ? 0 : (z < 9 ? 1 : 2);
-    var focus = {}, plan = null;
-    if (st.selectedOrder) {
-      var order = G.demandById(st.selectedOrder);
-      if (order) focus[order.city] = 1;
-      plan = G.estimate();
-      plan.load.forEach(function (l) { focus[l.from] = 1; });
-      plan.stops.forEach(function (id) { focus[id] = 1; });
-    }
+  function stations(st) {
     st.cities.forEach(function (id) {
       var s = G.station(id); if (!s) return;
       var t = sp(id);
       if (t.x < -30 || t.x > W + 30 || t.y < -30 || t.y > H + 30) return;
-      var home = id === st.home, faded = dim && !focus[id];
+      var home = id === st.home;
       var r = home ? 6 : 4, core = home ? '#ffd27a' : '#7fe9d0';
-      pixelDot(t.x, t.y, r + 4, core, faded ? .06 : .15);
-      pixelDot(t.x, t.y, r + 2, core, faded ? .12 : .34);
-      pixelDot(t.x, t.y, r, core, faded ? .35 : 1);
-      if (!faded) pixelDot(t.x - 1, t.y - 1, 1, '#ffffff', .85);
-      if (!faded && filterHit(s)) badge(st, s, t, lod);
+      pixelDot(t.x, t.y, r + 4, core, .15);
+      pixelDot(t.x, t.y, r + 2, core, .34);
+      pixelDot(t.x, t.y, r, core, 1);
+      pixelDot(t.x - 1, t.y - 1, 1, '#ffffff', .85);
+      if (filterHit(s)) badge(st, s, t);
     });
-    if (!dim) {
-      ctx.save();
-      ctx.setLineDash([3, 3]); ctx.strokeStyle = 'rgba(232,163,61,.8)'; ctx.lineWidth = 1;
-      Object.keys(cityCand).forEach(function (id) {
-        var s = G.station(id); if (!s || !filterHit(s)) return;
-        var t = sp(id);
-        ctx.strokeRect(Math.round(t.x) - 7.5, Math.round(t.y) - 7.5, 15, 15);
-      });
-      ctx.restore();
-    }
+    ctx.save();
+    ctx.setLineDash([3, 3]); ctx.strokeStyle = 'rgba(232,163,61,.8)'; ctx.lineWidth = 1;
+    Object.keys(cityCand).forEach(function (id) {
+      var s = G.station(id); if (!s || !filterHit(s)) return;
+      var t = sp(id);
+      ctx.strokeRect(Math.round(t.x) - 7.5, Math.round(t.y) - 7.5, 15, 15);
+    });
+    ctx.restore();
     if (st.home) {
       var b = sp(st.home);
       ctx.strokeStyle = '#e8a33d'; ctx.lineWidth = 1;
@@ -187,59 +156,11 @@
       ctx.fillStyle = '#e8a33d'; ctx.font = 'bold 10px monospace'; ctx.textAlign = 'center';
       ctx.fillText('★ 基地', b.x, b.y + 22);
     }
-    if (hover && !dim) {
-      var t2 = sp(hover), s2 = G.station(hover);
+    if (hover) {
+      var t2 = sp(hover);
       ctx.strokeStyle = '#f2e6c9'; ctx.lineWidth = 1;
       ctx.strokeRect(t2.x - 12.5, t2.y - 12.5, 25, 25);
-      ctx.fillStyle = '#f2e6c9'; ctx.font = '11px monospace'; ctx.textAlign = 'left';
-      var one = s2.name + ' · ' + (N.cargo[s2.produce] ? '产' + N.cargo[s2.produce].short + ' ' + s2.stock : '无产出') +
-        (s2.demands && s2.demands.length ? ' · 需 ' + demandText(s2) : '');
-      ctx.fillText(one, t2.x + 12, t2.y - 10);
     }
-  }
-  // 拉近后显示真实车站名：与供需徽标共用避让网格
-  function realStationLabels() {
-    var z = map.getZoom();
-    if (z < 9 || !realStations.length) return;
-    var minImp = z >= 11 ? 0 : (z >= 10 ? 2 : 8); // Z9 大站、Z10 中等站、Z11 全部
-    var b = map.getBounds(), west = b.getWest(), east = b.getEast(), south = b.getSouth(), north = b.getNorth();
-    var size = 12;
-    ctx.font = size + 'px monospace'; ctx.textAlign = 'left'; ctx.lineWidth = 3;
-    ctx.strokeStyle = 'rgba(8,20,32,.92)'; ctx.fillStyle = '#d8fff2';
-    for (var i = 0; i < realStations.length; i++) {
-      if (importance && importance[i] < minImp) continue;
-      var s = realStations[i], lon = s[1], lat = s[2];
-      if (lon < west || lon > east || lat < south || lat > north) continue;
-      var p = map.project([lon, lat]);
-      if (p.x < 8 || p.x > W - 60 || p.y < 12 || p.y > H - 8) continue;
-      if (!labelFree(p.x + 8, p.y - 6)) continue;
-      var x = Math.round(p.x) + 8, y = Math.round(p.y) - 6;
-      ctx.strokeText(s[0], x, y); ctx.fillText(s[0], x, y);
-    }
-  }
-  function draft(st) {
-    G.estimate().stops.forEach(function (id, i) {
-      var t = sp(id);
-      box(t.x - 5, t.y - 5, 10, 10, '#e8a33d', '#0a1422');
-      ctx.fillStyle = '#1a1206'; ctx.font = 'bold 9px monospace'; ctx.textAlign = 'center';
-      ctx.fillText(String(i + 1), t.x + .5, t.y + 3);
-    });
-  }
-  function highlight(st) {
-    if (!st.selectedOrder) return;
-    var d = G.demandById(st.selectedOrder), e = G.estimate();
-    if (d) {
-      var t = sp(d.city);
-      ctx.strokeStyle = '#f2e6c9'; ctx.lineWidth = 1;
-      ctx.strokeRect(t.x - 11.5, t.y - 11.5, 23, 23);
-      ctx.fillStyle = '#f2e6c9'; ctx.font = 'bold 11px monospace'; ctx.textAlign = 'center';
-      ctx.fillText('目的 ' + G.station(d.city).name, t.x, t.y - 16);
-    }
-    e.load.forEach(function (l) {
-      var p = sp(l.from);
-      ctx.fillStyle = '#e8a33d'; ctx.font = 'bold 10px monospace'; ctx.textAlign = 'center';
-      ctx.fillText('装 ' + N.cargo[l.cargo].short + ' ×' + l.units, p.x, p.y + 20);
-    });
   }
   // 沿行程折线按累计里程做单向进度插值
   function positionOn(stops, t, tripId) {
@@ -318,11 +239,10 @@
     ctx.clearRect(0, 0, W, H);
     var st = G.state;
     if (ready && st) {
-      var dim = !!st.selectedOrder;
-      labelGrid = {};
       syncCityCandidates(st);
+      syncOwnedStations(st);
       syncGameLines(st);
-      realStationLabels(); stations(st, dim); draft(st); highlight(st); trains(st);
+      stations(st); trains(st); followNow(st); tripEnds(st);
     } else { trainPos = []; }
   }
   // 静止时维持列车动画；相机变化的帧交给 map 'render' 事件立即重绘
@@ -455,6 +375,20 @@
     routeGeomCache[routeId] = coords && coords.length > 1 ? coords : null;
     return routeGeomCache[routeId];
   }
+  // 已解锁站点名交给 owned-stations symbol 图层
+  function syncOwnedStations(st) {
+    var sig = st.cities.join(',');
+    if (sig === ownedSig) return;
+    ownedSig = sig;
+    var features = [];
+    st.cities.forEach(function (id) {
+      var s = G.station(id);
+      if (s) features.push({ type:'Feature', geometry:{ type:'Point', coordinates:[s.lon, s.lat] },
+        properties:{ name:s.name } });
+    });
+    var src = map.getSource('owned-stations');
+    if (src) src.setData(collection(features));
+  }
   // 缓存可解锁候选，供地图上的虚线标记使用
   function syncCityCandidates(st) {
     var sig = st.cities.join(',');
@@ -466,20 +400,16 @@
   // 直接给地图已有的线网要素着色，不再叠加任何自绘高亮图层
   function syncGameLines(st) {
     if (!netFeatures || !nodeFeatures || !map.isSourceLoaded('national-network')) return;
-    var sig = st.cities.join(',') + '|' + st.selectedOrder;
+    var sig = st.cities.join(',');
     if (sig === gameLinesSig) return;
     gameLinesSig = sig;
-    var kind = {}, selected = {};
-    if (st.selectedOrder) G.estimate().intervals.forEach(function (k) { selected[k] = 1; });
-    var g = G.graph(), seen = {};
+    var kind = {}, g = G.graph(), seen = {};
     st.cities.forEach(function (a) {
       (g.adj[a] || []).forEach(function (b) {
         var k = a < b ? a + '|' + b : b + '|' + a;
         if (seen[k]) return;
         seen[k] = 1;
-        railFeatureIds(G.station(a), G.station(b)).forEach(function (id) {
-          kind[id] = selected[k] ? 'selected' : 'owned';
-        });
+        railFeatureIds(G.station(a), G.station(b)).forEach(function (id) { kind[id] = 'owned'; });
       });
     });
     var ids = {};
@@ -490,6 +420,47 @@
       if ((featureKind[id] || null) === next) return;
       map.setFeatureState({ source:'national-network', id:+id }, { kind:next });
       if (next) featureKind[id] = next; else delete featureKind[id];
+    });
+  }
+  // 镜头：选基地以基地为中心 Z8；选需求只跳到该需求站点（不进入线路演示）
+  function focusStation(id, zoom) {
+    var s = G.station(id);
+    if (!s || !map) return;
+    map.easeTo({ center:[s.lon, s.lat], zoom:zoom || Math.max(map.getZoom(), 9), duration:600 });
+  }
+  function focusHome() {
+    var st = G.state;
+    if (st && st.home) focusStation(st.home, 8);
+  }
+  // 选中在途列车：镜头跟随其进度，并标注起点 / 终点
+  function followTrip(id) {
+    followTripId = id; followProgress = -1;
+    if (G.state) { draw(global.performance.now()); G.emit(); }
+  }
+  function followNow(st) {
+    if (!followTripId) return;
+    var trip = st.trips.filter(function (t) { return t.id === followTripId; })[0];
+    if (!trip) { followTripId = null; followProgress = -1; return; }
+    if (trip.progress === followProgress) return;
+    followProgress = trip.progress;
+    var pos = positionOn(trip.stops, trip.progress, trip.id);
+    if (pos) map.easeTo({ center:map.unproject([pos.x, pos.y]), duration:400 });
+  }
+  function tripEnds(st) {
+    var trip = st.trips.filter(function (t) { return t.id === followTripId; })[0];
+    if (!trip) return;
+    [[trip.stops[0], '起点', '#47e3c4'],
+     [trip.stops[trip.stops.length - 1], '终点', '#f2e6c9']].forEach(function (e) {
+      var s = G.station(e[0]); if (!s) return;
+      var t = sp(e[0]);
+      ctx.save();
+      ctx.strokeStyle = e[2]; ctx.lineWidth = 2;
+      ctx.strokeRect(Math.round(t.x) - 11.5, Math.round(t.y) - 11.5, 23, 23);
+      ctx.font = 'bold 11px monospace'; ctx.textAlign = 'center';
+      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(8,20,32,.92)'; ctx.fillStyle = '#f2e6c9';
+      ctx.strokeText(e[1] + ' ' + s.name, t.x, t.y - 18);
+      ctx.fillText(e[1] + ' ' + s.name, t.x, t.y - 18);
+      ctx.restore();
     });
   }
   function loadNational() {
@@ -517,6 +488,19 @@
     map.addLayer({ id:'national-stations', type:'circle', source:'national-stations', minzoom:5,
       paint:{ 'circle-color':'#8bedda','circle-opacity':0.9,'circle-stroke-color':'#153448','circle-stroke-width':0.8,
         'circle-radius':['interpolate',['linear'],['zoom'],6,1.6,12,4.2] } });
+    // 站名交给地图 symbol 图层（自带分级/避让/随地图缩放），不再由 overlay canvas 自绘
+    map.addLayer({ id:'national-station-labels', type:'symbol', source:'national-stations', minzoom:9,
+      filter:['>=',['get','imp'],4],
+      layout:{ 'text-field':['get','name'], 'text-font':['Noto Sans Regular'],
+        'text-size':['interpolate',['linear'],['zoom'],9,10,12,13],
+        'text-offset':[0.7,-0.7], 'text-anchor':'left', 'text-allow-overlap':false, 'text-padding':3 },
+      paint:{ 'text-color':'#a9c9d4', 'text-halo-color':'rgba(8,20,32,.9)', 'text-halo-width':1.4 } });
+    map.addSource('owned-stations', { type:'geojson', data:collection([]) });
+    map.addLayer({ id:'owned-station-labels', type:'symbol', source:'owned-stations', minzoom:6,
+      layout:{ 'text-field':['get','name'], 'text-font':['Noto Sans Regular'],
+        'text-size':['interpolate',['linear'],['zoom'],6,11,12,14],
+        'text-offset':[0.8,-0.9], 'text-anchor':'left', 'text-allow-overlap':false, 'text-padding':4 },
+      paint:{ 'text-color':'#f2e6c9', 'text-halo-color':'rgba(8,20,32,.95)', 'text-halo-width':2 } });
     fetch('data/national/network.json').then(function (r) { return r.json(); }).then(function (geo) {
       var smoothed = smoothNetwork(geo);
       buildRailGraph(smoothed);
@@ -531,15 +515,16 @@
       feed.trips.forEach(function (t) {
         (t[4] || []).forEach(function (r) { if (r && r[0] < importance.length) importance[r[0]]++; });
       });
-      var features = feed.stations.map(function (s) {
-        return { type:'Feature', geometry:{ type:'Point', coordinates:[s[1], s[2]] }, properties:{ name:s[0] } };
+      var features = feed.stations.map(function (s, i) {
+        return { type:'Feature', geometry:{ type:'Point', coordinates:[s[1], s[2]] },
+          properties:{ name:s[0], imp:importance[i] } };
       });
       map.getSource('national-stations')?.setData(collection(features));
       N.meta.snapshot = 'GTFS ' + feed.version;
       N.meta.realStations = feed.stations.length;
       N.meta.realTrips = feed.trips.length;
       G.emit();
-      if (global.UI) global.UI.toast('已载入全国铁路：' + feed.stations.length + ' 站 / ' + feed.trips.length + ' 车次');
+      focusHome();
     }).catch(function () { if (global.UI) global.UI.toast('全国站点数据加载失败', true); });
   }
 
@@ -559,19 +544,15 @@
       if (!st) return;
       var sid = pickStation(e.point);
       if (sid) {
-        if (global.UI && global.UI.showStationCard) global.UI.showStationCard(sid);
+        if (global.UI && global.UI.showStationDetail) global.UI.showStationDetail(sid);
         if (cityCand[sid]) G.buyCity(sid);
         return;
       }
       var rid = pickTrain(e.point);
-      if (rid) {
-        var trip = st.trips.filter(function (x) { return x.id === rid; })[0];
-        var oid = trip && trip.load[0] && trip.load[0].orders[0];
-        if (oid) G.selectOrder(oid);
-        return;
-      }
+      if (rid) { followTrip(rid); return; }
+      followTrip(null);
       G.selectOrder(null);
-      if (global.UI && global.UI.hideStationCard) global.UI.hideStationCard();
+      if (global.UI && global.UI.hideStationDetail) global.UI.hideStationDetail();
     });
     map.on('mousemove', function (e) {
       hover = pickStation(e.point);
@@ -590,6 +571,13 @@
       camKey = key;
       draw(global.performance.now());
     });
+    G.onChange(function (st) {
+      if (!st || !st.selectedOrder) { focusedOrder = null; return; }
+      if (st.selectedOrder === focusedOrder) return;
+      focusedOrder = st.selectedOrder;
+      var d = G.demandById(st.selectedOrder);
+      if (d) focusStation(d.city);
+    });
     global.requestAnimationFrame(frame);
   }
 
@@ -603,6 +591,8 @@
     setFilter:function (mode, cargo) {
       filterMode = mode || 'all'; filterCargo = cargo || '';
       if (G.state) draw(global.performance.now());
-    }
+    },
+    focusHome:focusHome, focusStation:focusStation, followTrip:followTrip,
+    get followingTrip() { return followTripId; }
   };
 })(window);
