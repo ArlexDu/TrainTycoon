@@ -25,7 +25,7 @@
       ['月份', '第 ' + st.month + ' 月', ''],
       ['在营月毛利', fmt(gross), gross >= 0 ? 'good' : 'bad'],
       ['上月净利', fmt(last), last >= 0 ? 'good' : 'bad'],
-      ['已解锁城市', st.cities.length + '/' + N.stations.length, ''],
+      ['已解锁站点', st.cities.length + '/' + (N.real.length || N.stations.length), ''],
       ['净资产', num(G.netWorth()), '']
     ];
     el('stats').innerHTML = items.map(function (x) {
@@ -34,7 +34,7 @@
     el('clock').textContent = '第 ' + st.month + ' 月 · 基地 ' + st.base.name + '（' + st.base.title + '）· ' + G.train(st.train).name + ' · 车底 ' + st.cars + ' 节';
     el('map-sub').textContent = '（' + N.meta.snapshot +
       (N.meta.realStations ? ' · 真实站点 ' + N.meta.realStations : '') +
-      ' · 已解锁 ' + st.cities.length + '/' + N.stations.length + ' 城市）';
+      ' · 已解锁 ' + st.cities.length + '/' + (N.real.length || N.stations.length) + ' 真实站点）';
   }
 
   function renderDraft(st) {
@@ -66,7 +66,7 @@
       if (e.bonus > 1) html += '<div class="line"><span>基地加成</span><b class="pos">' + st.base.title + ' ×' + e.bonus.toFixed(2) + '</b></div>';
       html += '<div class="line"><span>单趟 收 / 支</span><b>' + e.revenue + ' / ' + e.cost + '</b></div>';
       html += '<div class="line profit"><span>月净利 ×' + d.freq + ' 班</span><b class="' + (e.monthlyProfit >= 0 ? 'pos' : 'neg') + '">' + fmt(e.monthlyProfit) + '</b></div>';
-      html += '<div class="dim">开行启动费 ' + G.LAUNCH_FEE + ' · 城市区间容量 ' + st.capacity + '/区间/月</div>';
+      html += '<div class="dim">开行启动费 ' + G.LAUNCH_FEE + ' · 站点区间容量 ' + st.capacity + '/区间/月</div>';
     } else {
       html = '<div class="dim">选择站点后可预览该行程的收益结构</div>';
     }
@@ -85,11 +85,11 @@
   }
 
   function renderShop(st) {
-    var list = G.cityCandidates().slice(0, 8);
+    var list = G.byDirection(G.cityCandidates(), 2);
     el('city-shop').innerHTML = list.length ? list.map(function (c) {
       var goods = (N.cargo[c.produce] ? N.cargo[c.produce].short : '—') + '→' + (N.cargo[c.demand] ? N.cargo[c.demand].short : '—');
       return '<div class="shop-item"><div class="name">' + esc(c.name) +
-        '<span class="sub">距 ' + esc(c.from) + ' ' + c.km + ' km · 产/需 ' + goods + '</span></div>' +
+        '<span class="sub">' + esc(c.dir) + ' · 距 ' + esc(c.from) + ' ' + c.km + ' km · 产/需 ' + goods + '</span></div>' +
         '<button class="buy" data-city="' + c.id + '"' + (st.cash >= c.price ? '' : ' disabled') + '>' +
         num(c.price) + '</button></div>';
     }).join('') : '<span class="empty">周边已全部解锁，继续向远处扩张</span>';
@@ -98,7 +98,7 @@
     el('train-shop').innerHTML = N.trains.map(function (t, i) {
       var cur = i === ti, old = i < ti, can = i > ti && st.cash >= t.price;
       return '<div class="shop-item' + (cur ? ' owned' : '') + '"><div class="name">' + esc(t.name) +
-        '<span class="sub">速度 ×' + t.speed + ' · 最大编组 ' + t.haul + ' 节' + (t.electricOnly ? ' · 需 12 座已解锁城市' : '') + '</span></div>' +
+        '<span class="sub">速度 ×' + t.speed + ' · 最大编组 ' + t.haul + ' 节' + (t.electricOnly ? ' · 需 12 个已解锁站点' : '') + '</span></div>' +
         '<button class="buy" data-train="' + t.id + '"' + (cur || old || !can ? ' disabled' : '') + '>' +
         (cur ? '使用中' : (old ? '已淘汰' : num(t.price))) + '</button></div>';
     }).join('');
@@ -133,7 +133,7 @@
     var sel = st.fleet.filter(function (r) { return r.id === st.selectedRoute; })[0];
     el('timetable-hint').textContent = sel
       ? '已高亮 ' + sel.id + ' ' + sel.name + ' · 点击地图空白处取消'
-      : '容量条 = 城市区间班次占用 · 光标 = 循环位置 · 点车次高亮全程线路';
+      : '容量条 = 站点区间班次占用 · 光标 = 循环位置 · 点车次高亮全程线路';
   }
 
   function updateTicks() {

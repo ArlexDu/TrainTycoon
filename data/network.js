@@ -102,29 +102,53 @@
   var BASES = [
     {
       id:'beijing', name:'北京', title:'枢纽中枢', icon:'▣', corridor:'jinghu_north',
-      desc:'从华北起步，周边城市密集，向北、向南都容易逐城扩张。区间容量宽裕，适合多班次开局。',
+      desc:'从华北起步，周边小站点密集，向北、向南都容易逐站扩张。区间容量宽裕，适合多班次开局。',
       buff:{ capacity:2, corridorDiscount:0.90 },
-      lines:['开局开放：北京周边 300 km 城市','区间容量 +2（每城市区间每月 6 班）','城市解锁 9 折']
+      lines:['开局开放：北京周围一圈小站点','区间容量 +2（每站点区间每月 6 班）','站点解锁 9 折']
     },
     {
       id:'shanghai', name:'上海', title:'制造中心', icon:'▤', corridor:'home_shanghai',
       desc:'沪宁段城市密集、电子产业集中，短编组高频次的顺向货流最容易起步。',
       buff:{ cargo:{ electronics:1.30 }, cash:1500 },
-      lines:['开局开放：上海周边 300 km 城市','电子产品收益 +30%','初始资金 +1,500']
+      lines:['开局开放：上海周围一圈小站点','电子产品收益 +30%','初始资金 +1,500']
     },
     {
       id:'zhengzhou', name:'郑州', title:'中原集散', icon:'▥', corridor:'home_zhengzhou',
       desc:'陇海与京广交汇处，牵引成本更低且多一节车底，适合长编组大宗货。',
       buff:{ cost:0.85, cars:1 },
-      lines:['开局开放：郑州周边 300 km 城市','里程牵引成本 −15%','初始车底 +1 节']
+      lines:['开局开放：郑州周围一圈小站点','里程牵引成本 −15%','初始车底 +1 节']
     },
     {
       id:'chengdu', name:'成都', title:'西部开局', icon:'▦', corridor:'home_chengdu',
       desc:'从西南起步，扩张成本更低，煤炭货流有加成。提示：把煤炭从贵阳反向运回成都才是顺向货流。',
       buff:{ corridorDiscount:0.80, cargo:{ coal:1.20 } },
-      lines:['开局开放：成都周边 300 km 城市','城市解锁 8 折','煤炭收益 +20%']
+      lines:['开局开放：成都周围一圈小站点','站点解锁 8 折','煤炭收益 +20%']
     }
   ];
+
+  // 全国 GTFS 真实站点：作为按距离解锁/经营的小站点
+  // 货流按最近枢纽继承并交错翻转，让同一圈小站点之间也能形成顺向货流
+  var REAL = [], realById = {};
+  function registerNational(feed) {
+    REAL.length = 0;
+    Object.keys(realById).forEach(function (k) { delete realById[k]; });
+    (feed.stations || []).forEach(function (r, i) {
+      var lon = Number(r[1]), lat = Number(r[2]), best = STATIONS[0], bd = Infinity;
+      STATIONS.forEach(function (h) {
+        var dx = (h.lon - lon) * Math.cos((h.lat + lat) * Math.PI / 360) * 111;
+        var dy = (h.lat - lat) * 111;
+        var d = dx * dx + dy * dy;
+        if (d < bd) { bd = d; best = h; }
+      });
+      var flip = i % 2 === 1;
+      var st = { id:'g' + i, name:String(r[0]), lon:lon, lat:lat, tier:3,
+        produce:flip ? best.demand : best.produce,
+        demand:flip ? best.produce : best.demand,
+        hub:best.id, idx:i, real:true };
+      REAL.push(st); realById[st.id] = st;
+    });
+    return REAL;
+  }
 
   // GTFS 快照 → 本原型数据结构（正式接入点）
   // parsed: { stops:[{stop_id,stop_name,stop_lon,stop_lat}], trips:[{id,stop_ids:[...]}] }
@@ -154,6 +178,7 @@
     cargo: CARGO,
     trains: TRAINS,
     bases: BASES,
+    real: REAL, realById: realById, registerNational: registerNational,
     outline: OUTLINE,
     buildFromGtfs: buildFromGtfs
   };

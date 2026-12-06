@@ -6,13 +6,27 @@
   var listeners = [];
   var state = null;
   var uid = 0;
-  // 城市解锁：以「距已解锁城市的距离」为唯一成长门槛，通道只用于列车折线几何显示
-  var START_RADIUS_KM = 300;   // 开局免费开放的周边半径
-  var START_MIN_CITIES = 4;    // 至少给新手 4 座城市（含基地）
-  var UNLOCK_RANGE_KM = 620;   // 一次可解锁的最远距离（从任意已解锁城市算起）
-  var LINK_RADIUS_KM = 520;    // 已解锁城市之间可编排行程的连边半径
+  // 站点解锁：以「距已解锁站点的距离」为唯一成长门槛，实体是全国 GTFS 真实小站点
+  var RING_PER_DIR = 3;        // 东/南/西/北 每方向挑 3 个小站点
+  var RING_MIN_KM = 1;         // 只跳过与基地几乎重合的站点
+  var START_RADIUS_KM = 120;   // 开局一圈的最远半径
+  var UNLOCK_RANGE_KM = 150;   // 一次可解锁的最远距离（从任意已解锁站点算起）
+  var LINK_RADIUS_KM = 180;    // 已解锁站点之间可编排行程的连边半径
+  var DIRS = ['东', '南', '西', '北'];
+  function geoKm(a, b) {
+    var dx = (a.lon - b.lon) * Math.cos((a.lat + b.lat) * Math.PI / 360) * 111;
+    var dy = (a.lat - b.lat) * 111;
+    return Math.sqrt(dx * dx + dy * dy) * 1.15;
+  }
+  function direction(a, s) {
+    var dx = (s.lon - a.lon) * Math.cos((a.lat + s.lat) * Math.PI / 360) * 111;
+    var dy = (s.lat - a.lat) * 111;
+    if (Math.abs(dx) >= Math.abs(dy)) return dx > 0 ? '东' : '西';
+    return dy > 0 ? '北' : '南';
+  }
 
   function station(id) {
+    if (N.realById[id]) return N.realById[id];
     for (var i = 0; i < N.stations.length; i++) if (N.stations[i].id === id) return N.stations[i];
     return null;
   }
@@ -39,39 +53,72 @@
   function distanceToUnlocked(id, cities) {
     var a = station(id), best = Infinity, from = null;
     cities.forEach(function (cid) {
-      var d = kmBetween(a, station(cid));
+      var s = station(cid); if (!s) return;
+      var d = geoKm(a, s);
       if (d < best) { best = d; from = cid; }
     });
     return { km:best, from:from };
   }
-  // 开局免费开放基地周边：半径内全给，不足 4 座则按最近距离补足
-  function initialCities(b) {
-    var home = station(b.id);
-    var ranked = N.stations.filter(function (s) { return s.id !== b.id; })
-      .map(function (s) { return { id:s.id, km:kmBetween(home, s) }; })
-      .sort(function (x, y) { return x.km - y.km; });
-    var ids = [b.id];
-    ranked.forEach(function (r) {
-      if (ids.length < START_MIN_CITIES || r.km <= START_RADIUS_KM) ids.push(r.id);
-    });
-    return ids;
+  // 基地对应的真实站点：同名优先，否则取最近
+  function homeStation(b) {
+    if (!N.real.length) return null;
+    var exact = N.real.filter(function (s) { return s.name === b.name; })[0];
+    if (exact) return exact;
+    var hub = station(b.id), best = null, bd = Infinity;
+    N.real.forEach(function (s) { var d = geoKm(hub, s); if (d < bd) { bd = d; best = s; } });
+    return best;
   }
-  function cityPrice(km, s) {
+  function isHubStation(s) {
+    return N.stations.some(function (h) { return h.name === s.name; });
+  }
+  // 开局免费开放基地 + 东/南/西/北 四个方向各若干真实站点
+  // 只排除其它大城市本身（天津、石家庄…），紧邻基地的车站照常进入第一批
+  function initialCities(b) {
+    var home = homeStation(b);
+    if (!home) return [b.id];
+    var bucket = { '东':[], '南':[], '西':[], '北':[] };
+    N.real.forEach(function (s) {
+      if (s.id === home.id || isHubStation(s)) return;
+      var km = geoKm(home, s);
+      if (km < RING_MIN_KM || km > START_RADIUS_KM) return;
+      bucket[direction(home, s)].push({ id:s.id, km:km });
+    });
+    var ring = [];
+    DIRS.forEach(function (d) {
+      bucket[d].sort(function (x, y) { return x.km - y.km; });
+      bucket[d].slice(0, RING_PER_DIR).forEach(function (x) { ring.push(x); });
+    });
+    ring.sort(function (x, y) { return x.km - y.km; });
+    return [home.id].concat(ring.map(function (x) { return x.id; }));
+  }
+  function cityPrice(km) {
     var buff = state && state.base.buff || {};
     var disc = buff.cityDiscount || buff.corridorDiscount || 1;
-    return Math.round((350 + km * 2) * (1 + (3 - s.tier) * 0.12) * disc / 50) * 50;
+    return Math.max(100, Math.round((120 + km * 3) * disc / 50) * 50);
   }
-  // 可解锁城市 = 距任意已解锁城市不超过 UNLOCK_RANGE_KM 的未解锁站点
+  // 可解锁站点 = 距任意已解锁站点不超过 UNLOCK_RANGE_KM 的真实小站点
   function cityCandidates() {
-    var out = [];
-    N.stations.forEach(function (s) {
-      if (state.cities.indexOf(s.id) >= 0) return;
+    var out = [], unlocked = {};
+    state.cities.forEach(function (id) { unlocked[id] = 1; });
+    N.real.forEach(function (s) {
+      if (unlocked[s.id]) return;
+      if (isHubStation(s) && state.cities.length < 40) return; // 首选小站点，扩张到一定规模后才出现大城市
       var n = distanceToUnlocked(s.id, state.cities);
       if (n.km > UNLOCK_RANGE_KM) return;
-      out.push({ id:s.id, name:s.name, km:Math.round(n.km), from:station(n.from).name,
-        price:cityPrice(n.km, s), tier:s.tier, produce:s.produce, demand:s.demand });
+      var from = station(n.from);
+      out.push({ id:s.id, name:s.name, km:Math.round(n.km), from:from.name,
+        dir:direction(from, s), price:cityPrice(n.km), tier:s.tier, produce:s.produce, demand:s.demand });
     });
     return out.sort(function (a, b) { return a.km - b.km; });
+  }
+  // 按东南西北轮转挑选，避免首选候选全挤在最近的一个方向
+  function byDirection(list, perDir) {
+    var bucket = { '东':[], '南':[], '西':[], '北':[] }, out = [];
+    list.forEach(function (c) { (bucket[c.dir] || bucket['东']).push(c); });
+    for (var i = 0; i < (perDir || 2); i++) {
+      DIRS.forEach(function (d) { if (bucket[d][i]) out.push(bucket[d][i]); });
+    }
+    return out;
   }
 
   function base(id) {
@@ -86,11 +133,12 @@
       cash: 6000 + (buff.cash || 0),
       month: 1,
       cities: initialCities(b),
+      home: null,
       citySpent: 0,
       train: 'diesel',
       cars: 3 + (buff.cars || 0),   // 已购车厢总数（全局资产）
       platform: 1,
-      capacity: 4 + (buff.capacity || 0), // 每条通道每月可容纳的班次
+      capacity: 4 + (buff.capacity || 0), // 每个站点区间每月可容纳的班次
       capacityUp: 0,
       fleet: [],
       draft: { stops: [], cargo: 'coal', cars: 2, freq: 3 },
@@ -98,6 +146,15 @@
       selectedRoute: null
     };
     uid = 0;
+    state.home = state.cities[0];
+    emit();
+  }
+  // GTFS 站点异步加载完成后，若仍处于开局兜底状态则换成一圈真实小站点
+  function ensureNational() {
+    if (!state || !N.real.length) return;
+    if (state.cities.length > 1 || state.citySpent || state.fleet.length || state.month > 1) return;
+    state.cities = initialCities(state.base);
+    state.home = state.cities[0];
     emit();
   }
   function onChange(fn) { listeners.push(fn); }
@@ -109,7 +166,7 @@
 
   function stationAvailable(id) { return state.cities.indexOf(id) >= 0; }
 
-  // 已解锁城市构成的无向图：半径内互连，孤立城市兜底连最近的一座
+  // 已解锁站点构成的无向图：半径内互连，孤立站点兜底连最近的一个
   function graph() {
     var adj = {};
     state.cities.forEach(function (id) { adj[id] = []; });
@@ -119,7 +176,7 @@
     }
     for (var i = 0; i < state.cities.length; i++) {
       for (var j = i + 1; j < state.cities.length; j++) {
-        if (kmBetween(station(state.cities[i]), station(state.cities[j])) <= LINK_RADIUS_KM) {
+        if (geoKm(station(state.cities[i]), station(state.cities[j])) <= LINK_RADIUS_KM) {
           link(state.cities[i], state.cities[j]);
         }
       }
@@ -129,7 +186,7 @@
       var best = null, bd = Infinity;
       state.cities.forEach(function (o) {
         if (o === id) return;
-        var d = kmBetween(station(id), station(o));
+        var d = geoKm(station(id), station(o));
         if (d < bd) { bd = d; best = o; }
       });
       if (best) link(id, best);
@@ -160,7 +217,7 @@
     return path;
   }
 
-  // 容量按「城市区间」计算，取代原来的通道区间
+  // 容量按「站点区间」计算，取代原来的通道区间
   function intervalKey(a, b) { return a < b ? a + '|' + b : b + '|' + a; }
   function intervalsOf(stops) {
     var out = [];
@@ -189,12 +246,12 @@
   }
 
   function addStop(id) {
-    if (!stationAvailable(id)) { notify('「' + station(id).name + '」尚未解锁，先在右侧解锁周边城市', true); return; }
+    if (!stationAvailable(id)) { notify('「' + station(id).name + '」尚未解锁，先在右侧解锁周边站点', true); return; }
     var d = state.draft;
     if (!d.stops.length) { d.stops = [id]; emit(); return; }
     if (d.stops[d.stops.length - 1] === id) return;
     var path = pathBetween(d.stops[d.stops.length - 1], id);
-    if (!path) { notify('两座城市尚未连通，先解锁沿线的中间城市', true); return; }
+    if (!path) { notify('两个站点尚未连通，先解锁沿线的中间站点', true); return; }
     d.stops = d.stops.concat(path.slice(1));
     emit();
   }
@@ -250,8 +307,8 @@
     out.intervals = keys;
     out.valid = true;
     if (cars > maxCars()) { out.valid = false; out.reason = '编组超出空闲车厢 / 到发线 / 牵引定数上限'; }
-    else if (!electricOk) { out.valid = false; out.reason = '动车组需要至少 12 座已解锁城市'; }
-    else if (!capOk) { out.valid = false; out.reason = '城市区间班次已达上限，需升级复线或减少班次'; }
+    else if (!electricOk) { out.valid = false; out.reason = '动车组需要至少 12 个已解锁站点'; }
+    else if (!capOk) { out.valid = false; out.reason = '站点区间班次已达上限，需升级复线或减少班次'; }
     else if (out.profit <= 0) { out.valid = false; out.reason = '该行程单趟亏损，调整编组、货种或站点'; }
     return out;
   }
@@ -291,7 +348,7 @@
   function buyCity(id) {
     if (stationAvailable(id)) return;
     var c = cityCandidates().filter(function (x) { return x.id === id; })[0];
-    if (!c) { notify('该城市超出当前可解锁范围，先解锁更近的城市', true); return; }
+    if (!c) { notify('该站点超出当前可解锁范围，先解锁更近的站点', true); return; }
     if (state.cash < c.price) { notify('资金不足，需要 ' + c.price, true); return; }
     state.cash -= c.price;
     state.citySpent += c.price;
@@ -313,7 +370,7 @@
     return [
       { key:'cars', name:'加挂一节车厢', desc:'车底总数 ' + state.cars + ' 节 · 空闲 ' + (state.cars - allocatedCars()), price:carPrice(), enabled:true },
       { key:'platform', name:'到发线改造 Lv.' + (state.platform + 1), desc:'最大编组 ' + platformMaxCars() + ' → ' + (platformMaxCars() + 2) + ' 节', price:1600 + (state.platform - 1) * 1200, enabled:state.platform < 3 },
-      { key:'capacity', name:'复线 / 区间容量 +2', desc:'每城市区间每月班次 ' + state.capacity + ' → ' + (state.capacity + 2), price:2500 + state.capacityUp * 1500, enabled:state.capacityUp < 3 }
+      { key:'capacity', name:'复线 / 区间容量 +2', desc:'每站点区间每月班次 ' + state.capacity + ' → ' + (state.capacity + 2), price:2500 + state.capacityUp * 1500, enabled:state.capacityUp < 3 }
     ];
   }
   function buyFacility(key) {
@@ -342,8 +399,8 @@
       r.profit = p;
       items.push({ label: r.id + ' ' + r.name + ' ×' + r.freq, value: p });
     });
-    var maintain = Math.round((state.cities.length * 60 + state.cars * 40) * (state.base.buff.maintain || 1));
-    items.push({ label: '城市 / 车底维护费', value: -maintain });
+    var maintain = Math.round((state.cities.length * 15 + state.cars * 40) * (state.base.buff.maintain || 1));
+    items.push({ label: '站点 / 车底维护费', value: -maintain });
     var total = gross - maintain;
     state.cash += total;
     state.month++;
@@ -354,12 +411,13 @@
   }
 
   global.Game = {
-    init: init, onChange: onChange, emit: emit,
+    init: init, onChange: onChange, emit: emit, ensureNational: ensureNational,
     get state() { return state; },
     station: station, corridor: corridor, train: train, trainIndex: trainIndex,
     base: base, cityPrice: cityPrice,
     kmBetween: kmBetween, graph: graph, pathBetween: pathBetween, intervalsOf: intervalsOf,
-    stationAvailable: stationAvailable, cityCandidates: cityCandidates, usedCapacity: usedCapacity,
+    stationAvailable: stationAvailable, cityCandidates: cityCandidates, byDirection: byDirection,
+    usedCapacity: usedCapacity,
     allocatedCars: allocatedCars, platformMaxCars: platformMaxCars, maxCars: maxCars, maxFreq: maxFreq,
     addStop: addStop, undoStop: undoStop, clearDraft: clearDraft,
     setCargo: setCargo, setCars: setCars, setFreq: setFreq,

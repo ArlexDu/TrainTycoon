@@ -5,9 +5,11 @@
   var N = global.NETWORK, G = global.Game, ml = global.maplibregl;
   var map, cv, ctx, W = 0, H = 0, ready = false;
   var hover = null, trainPos = [], last = 0, realStations = [], importance = null;
-  var netFeatures = null, grid = null, routeGeomCache = {}, gameLinesSig = '';
+  var netFeatures = null, railAdj = null, railCoord = null, nodeGrid = null, nodeFeatures = null;
+  var railPathCache = {}, railFeatureCache = {}, routeGeomCache = {}, gameLinesSig = '';
+  var featureKind = {};
   var cityCand = {}, cityCandSig = '';
-  var CELL_DEG = 0.2;
+  var CELL_DEG = 0.2, Q = 0.005;
   var CARGO_VOX = {
     coal:        { base:'#6d6352', light:'#948872', dark:'#3f3930' },
     electronics: { base:'#3f9c90', light:'#8ff0dc', dark:'#215d57' }
@@ -95,27 +97,31 @@
   }
 
   function stations(st, dim) {
-    N.stations.forEach(function (s) {
-      var t = sp(s.id), avail = G.stationAvailable(s.id);
-      var r = s.tier === 1 ? 6 : (s.tier === 2 ? 5 : 4);
-      var core = !avail ? '#55677d' : (s.tier === 1 ? '#ffd27a' : '#7fe9d0');
+    st.cities.forEach(function (id) {
+      var s = G.station(id); if (!s) return;
+      var t = sp(id), home = id === st.home;
+      var r = home ? 6 : 4, core = home ? '#ffd27a' : '#7fe9d0';
       pixelDot(t.x, t.y, r + 4, core, dim ? .06 : .15);
       pixelDot(t.x, t.y, r + 2, core, dim ? .12 : .34);
       pixelDot(t.x, t.y, r, core, dim ? .45 : 1);
-      if (avail && !dim) pixelDot(t.x - 1, t.y - 1, 1, '#ffffff', .85);
-      if ((s.tier === 1 || map.getZoom() > 6) && avail && !dim) {
+      if (!dim) pixelDot(t.x - 1, t.y - 1, 1, '#ffffff', .85);
+      if ((home || map.getZoom() > 6) && !dim) {
         ctx.fillStyle = '#f2e6c9'; ctx.font = '10px monospace'; ctx.textAlign = 'center';
         ctx.fillText(s.name, t.x, t.y - r - 6);
       }
-      if (cityCand[s.id] && !dim) {
-        ctx.save();
-        ctx.setLineDash([3, 3]); ctx.strokeStyle = 'rgba(232,163,61,.8)'; ctx.lineWidth = 1;
-        ctx.strokeRect(Math.round(t.x) - 10.5, Math.round(t.y) - 10.5, 21, 21);
-        ctx.restore();
-      }
     });
-    if (st.base) {
-      var b = sp(st.base.id);
+    if (!dim) {
+      ctx.save();
+      ctx.setLineDash([3, 3]); ctx.strokeStyle = 'rgba(232,163,61,.8)'; ctx.lineWidth = 1;
+      Object.keys(cityCand).forEach(function (id) {
+        var s = G.station(id); if (!s) return;
+        var t = sp(id);
+        ctx.strokeRect(Math.round(t.x) - 7.5, Math.round(t.y) - 7.5, 15, 15);
+      });
+      ctx.restore();
+    }
+    if (st.home) {
+      var b = sp(st.home);
       ctx.strokeStyle = '#e8a33d'; ctx.lineWidth = 1;
       ctx.strokeRect(b.x - 11.5, b.y - 11.5, 23, 23);
       ctx.fillStyle = '#e8a33d'; ctx.font = 'bold 10px monospace'; ctx.textAlign = 'center';
@@ -128,7 +134,8 @@
       var s2 = G.station(hover);
       ctx.fillStyle = '#f2e6c9'; ctx.font = '11px monospace'; ctx.textAlign = 'left';
       var tag = G.stationAvailable(hover) ? '' : (cityCand[hover] ? ' · 可解锁 ' + cityCand[hover].price : ' · 未解锁');
-      ctx.fillText(s2.name + ' · 产' + N.cargo[s2.produce].short + ' 需' + N.cargo[s2.demand].short + tag, t2.x + 12, t2.y - 10);
+      ctx.fillText(s2.name + ' · 产' + (N.cargo[s2.produce] || { short:'—' }).short + ' 需' +
+        (N.cargo[s2.demand] || { short:'—' }).short + tag, t2.x + 12, t2.y - 10);
     }
   }
   // 拉近后显示真实车站名：只处理视口内站点，用网格做简单标签避让
@@ -229,11 +236,14 @@
   }
 
   function pickStation(m) {
-    var best = null, bd = 13;
-    N.stations.forEach(function (s) {
-      var t = sp(s.id), d = Math.hypot(t.x - m.x, t.y - m.y);
-      if (d < bd) { bd = d; best = s.id; }
-    });
+    var st = G.state;
+    if (!st) return null;
+    var ids = st.cities.concat(Object.keys(cityCand)), best = null, bd = 13;
+    for (var i = 0; i < ids.length; i++) {
+      var s = G.station(ids[i]); if (!s) continue;
+      var t = project(s.lon, s.lat), d = Math.hypot(t.x - m.x, t.y - m.y);
+      if (d < bd) { bd = d; best = ids[i]; }
+    }
     return best;
   }
   function pickTrain(m) {
@@ -283,58 +293,110 @@
     });
     return geo;
   }
-  // 把演示通道/行程匹配到 network.json 的真实线路几何
+  // 全国线网由 5420 条量化短线拼成：把端点接成真实线路图，用于沿线高亮与列车走行
   function gkey(lon, lat) { return Math.floor(lon / CELL_DEG) + '|' + Math.floor(lat / CELL_DEG); }
-  function buildIndex(geo) {
-    netFeatures = geo.features; grid = {}; routeGeomCache = {}; gameLinesSig = '';
+  function nkey(c) { return Math.round(c[0] / Q) + '|' + Math.round(c[1] / Q); }
+  function buildRailGraph(geo) {
+    netFeatures = geo.features;
+    railAdj = {}; railCoord = {}; nodeGrid = {}; nodeFeatures = {};
+    railPathCache = {}; railFeatureCache = {}; routeGeomCache = {}; gameLinesSig = ''; featureKind = {};
     netFeatures.forEach(function (f, idx) {
       f.properties = { id: idx };
-      var seen = {};
-      f.geometry.coordinates.forEach(function (c) {
-        var k = gkey(c[0], c[1]);
-        if (seen[k]) return; seen[k] = 1;
-        (grid[k] || (grid[k] = [])).push(idx);
-      });
-    });
-  }
-  function sampleStops(stops) {
-    var pts = [];
-    for (var i = 0; i < stops.length - 1; i++) {
-      var a = G.station(stops[i]), b = G.station(stops[i + 1]);
-      var d = Math.hypot(b.lon - a.lon, b.lat - a.lat), n = Math.max(2, Math.ceil(d / 0.12));
-      for (var k = 0; k <= n; k++) pts.push([a.lon + (b.lon - a.lon) * k / n, a.lat + (b.lat - a.lat) * k / n]);
-    }
-    return pts;
-  }
-  function matchGeometry(stops) {
-    if (!grid) return [];
-    var pts = sampleStops(stops), candidates = {};
-    pts.forEach(function (p) {
-      var gi = Math.floor(p[0] / CELL_DEG), gj = Math.floor(p[1] / CELL_DEG);
-      for (var di = -1; di <= 1; di++) for (var dj = -1; dj <= 1; dj++) {
-        (grid[(gi + di) + '|' + (gj + dj)] || []).forEach(function (id) { candidates[id] = 1; });
-      }
-    });
-    var ranked = [];
-    Object.keys(candidates).forEach(function (key) {
-      var id = +key, coords = netFeatures[id].geometry.coordinates, count = 0;
-      var step = Math.max(1, Math.floor(coords.length / 80));
-      for (var i = 0; i < coords.length; i += step) {
-        var c = coords[i];
-        for (var j = 0; j < pts.length; j += 2) {
-          if (Math.abs(c[0] - pts[j][0]) < 0.06 && Math.abs(c[1] - pts[j][1]) < 0.06) { count++; break; }
+      var coords = f.geometry.coordinates;
+      for (var i = 0; i < coords.length; i++) {
+        var c = coords[i], k = nkey(c);
+        if (!railAdj[k]) {
+          railAdj[k] = []; railCoord[k] = c;
+          var gk = gkey(c[0], c[1]);
+          (nodeGrid[gk] || (nodeGrid[gk] = [])).push(k);
+        }
+        var owners = nodeFeatures[k] || (nodeFeatures[k] = []);
+        if (owners.indexOf(idx) < 0) owners.push(idx);
+        if (i > 0) {
+          var p = nkey(coords[i - 1]);
+          if (p !== k && railAdj[k].indexOf(p) < 0) {
+            railAdj[k].push(p); railAdj[p].push(k);
+          }
         }
       }
-      if (count >= 3) ranked.push({ id:id, n:count });
     });
-    return ranked.sort(function (a, b) { return b.n - a.n; }).slice(0, 60);
+  }
+  function nearestNode(s) {
+    if (!nodeGrid) return null;
+    var gi = Math.floor(s.lon / CELL_DEG), gj = Math.floor(s.lat / CELL_DEG), best = null, bd = Infinity;
+    for (var di = -1; di <= 1; di++) for (var dj = -1; dj <= 1; dj++) {
+      (nodeGrid[(gi + di) + '|' + (gj + dj)] || []).forEach(function (k) {
+        var c = railCoord[k], dx = c[0] - s.lon, dy = c[1] - s.lat, d = dx * dx + dy * dy;
+        if (d < bd) { bd = d; best = k; }
+      });
+    }
+    return best;
+  }
+  // Chaikin 角切割：把量化网格留下的 90° 直角折线变成圆滑走向
+  function smoothPolyline(coords, passes) {
+    for (var p = 0; p < passes; p++) {
+      if (coords.length < 3) break;
+      var out = [coords[0]];
+      for (var i = 0; i < coords.length - 1; i++) {
+        var a = coords[i], b = coords[i + 1];
+        out.push([a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25]);
+        out.push([a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]);
+      }
+      out.push(coords[coords.length - 1]);
+      coords = out;
+    }
+    return coords;
+  }
+  // 沿真实线路点做 BFS，把两站之间的铁路折线拼出来（不再是直线）
+  function railPath(sa, sb) {
+    if (!railAdj) return null;
+    var key = sa.id < sb.id ? sa.id + '|' + sb.id : sb.id + '|' + sa.id;
+    if (key in railPathCache) return railPathCache[key];
+    var start = nearestNode(sa), end = nearestNode(sb);
+    if (!start || !end) { railPathCache[key] = null; railFeatureCache[key] = []; return null; }
+    var prev = {}, q = [start], head = 0, seen = {};
+    seen[start] = 1;
+    while (head < q.length && head < 60000) {
+      var cur = q[head++];
+      if (cur === end) break;
+      var nxs = railAdj[cur] || [];
+      for (var i = 0; i < nxs.length; i++) {
+        if (seen[nxs[i]]) continue;
+        seen[nxs[i]] = 1; prev[nxs[i]] = cur; q.push(nxs[i]);
+      }
+    }
+    if (!seen[end]) { railPathCache[key] = null; railFeatureCache[key] = []; return null; }
+    var keys = [end];
+    while (keys[0] !== start) keys.unshift(prev[keys[0]]);
+    var fids = {};
+    keys.forEach(function (k) {
+      (nodeFeatures[k] || []).forEach(function (id) { fids[id] = 1; });
+    });
+    railFeatureCache[key] = Object.keys(fids);
+    var coords = [[sa.lon, sa.lat]];
+    keys.forEach(function (k) { coords.push(railCoord[k]); });
+    coords.push([sb.lon, sb.lat]);
+    coords = smoothPolyline(coords, coords.length < 400 ? 2 : 1);
+    railPathCache[key] = coords;
+    return coords;
+  }
+  // 该区间沿已有线网走过哪些要素，用于 feature-state 着色
+  function railFeatureIds(sa, sb) {
+    var key = sa.id < sb.id ? sa.id + '|' + sb.id : sb.id + '|' + sa.id;
+    if (key in railFeatureCache) return railFeatureCache[key];
+    railPath(sa, sb);
+    return railFeatureCache[key] || [];
   }
   function pathFor(stops, routeId) {
-    if (routeGeomCache[routeId]) return routeGeomCache[routeId];
-    var m = matchGeometry(stops);
-    var coords = m.length ? netFeatures[m[0].id].geometry.coordinates : null;
-    routeGeomCache[routeId] = coords;
-    return coords;
+    if (routeId in routeGeomCache) return routeGeomCache[routeId];
+    var coords = [];
+    for (var i = 0; i < stops.length - 1; i++) {
+      var seg = railPath(G.station(stops[i]), G.station(stops[i + 1]));
+      if (!seg) { coords = null; break; }
+      coords = coords.concat(i > 0 ? seg.slice(1) : seg);
+    }
+    routeGeomCache[routeId] = coords && coords.length > 1 ? coords : null;
+    return routeGeomCache[routeId];
   }
   // 缓存可解锁候选，供地图上的虚线标记使用
   function syncCityCandidates(st) {
@@ -342,60 +404,71 @@
     if (sig === cityCandSig) return;
     cityCandSig = sig;
     cityCand = {};
-    G.cityCandidates().forEach(function (c) { cityCand[c.id] = c; });
+    G.byDirection(G.cityCandidates(), 6).forEach(function (c) { cityCand[c.id] = c; });
   }
-  // 可经营区间 = 已解锁城市之间的连边；选中车次时高亮其经过的区间
+  // 直接给地图已有的线网要素着色，不再叠加任何自绘高亮图层
   function syncGameLines(st) {
-    var src = map.getSource('game-lines');
-    if (!src) return;
+    if (!netFeatures || !nodeFeatures || !map.isSourceLoaded('national-network')) return;
     var sig = st.cities.join(',') + '|' + st.selectedRoute;
     if (sig === gameLinesSig) return;
     gameLinesSig = sig;
-    var selected = {}, sel = st.fleet.filter(function (r) { return r.id === st.selectedRoute; })[0];
+    var kind = {}, selected = {}, sel = st.fleet.filter(function (r) { return r.id === st.selectedRoute; })[0];
     if (sel) G.intervalsOf(sel.stops).forEach(function (k) { selected[k] = 1; });
-    var g = G.graph(), seen = {}, features = [];
+    var g = G.graph(), seen = {};
     st.cities.forEach(function (a) {
       (g.adj[a] || []).forEach(function (b) {
         var k = a < b ? a + '|' + b : b + '|' + a;
         if (seen[k]) return;
         seen[k] = 1;
-        var sa = G.station(a), sb = G.station(b);
-        features.push({ type:'Feature', properties:{ kind:selected[k] ? 'selected' : 'owned' },
-          geometry:{ type:'LineString', coordinates:[[sa.lon, sa.lat], [sb.lon, sb.lat]] } });
+        railFeatureIds(G.station(a), G.station(b)).forEach(function (id) {
+          kind[id] = selected[k] ? 'selected' : 'owned';
+        });
       });
     });
-    src.setData(collection(features));
+    var ids = {};
+    Object.keys(kind).forEach(function (id) { ids[id] = 1; });
+    Object.keys(featureKind).forEach(function (id) { ids[id] = 1; });
+    Object.keys(ids).forEach(function (id) {
+      var next = kind[id] || null;
+      if ((featureKind[id] || null) === next) return;
+      map.setFeatureState({ source:'national-network', id:+id }, { kind:next });
+      if (next) featureKind[id] = next; else delete featureKind[id];
+    });
   }
   function loadNational() {
-    map.addSource('national-network', { type:'geojson', data:collection([]), maxzoom:9 });
-    map.addLayer({ id:'national-network', type:'line', source:'national-network', maxzoom:11,
+    map.addSource('national-network', { type:'geojson', data:collection([]), maxzoom:9, promoteId:'id' });
+    map.addLayer({ id:'national-network', type:'line', source:'national-network', maxzoom:14,
       layout:{ 'line-cap':'round','line-join':'round' },
-      paint:{ 'line-color':'#91c4df',
-        'line-opacity':['interpolate',['linear'],['zoom'],3,0.67,6,0.88,8,0.6,9.5,0],
-        'line-width':['interpolate',['linear'],['zoom'],3,0.8,6,1.35,9,2] } });
+      paint:{
+        'line-color':['case',
+          ['==',['feature-state','kind'],'selected'],'#f2e6c9',
+          ['==',['feature-state','kind'],'owned'],'#47e3c4',
+          '#91c4df'],
+        // zoom 只能作顶层 interpolate 的输入，状态分叉放在每一档的输出里
+        'line-opacity':['interpolate',['linear'],['zoom'],
+          3,['case',['==',['feature-state','kind'],'selected'],0.95,['==',['feature-state','kind'],'owned'],0.85,0.67],
+          6,['case',['==',['feature-state','kind'],'selected'],0.95,['==',['feature-state','kind'],'owned'],0.85,0.88],
+          8,['case',['==',['feature-state','kind'],'selected'],0.95,['==',['feature-state','kind'],'owned'],0.85,0.6],
+          9.5,['case',['==',['feature-state','kind'],'selected'],0.95,['==',['feature-state','kind'],'owned'],0.85,0]],
+        'line-width':['interpolate',['linear'],['zoom'],
+          3,['case',['==',['feature-state','kind'],'selected'],1.6,['==',['feature-state','kind'],'owned'],0.9,0.8],
+          6,['case',['==',['feature-state','kind'],'selected'],1.9,['==',['feature-state','kind'],'owned'],1.1,1.35],
+          9,['case',['==',['feature-state','kind'],'selected'],2.4,['==',['feature-state','kind'],'owned'],1.6,2],
+          10,['case',['==',['feature-state','kind'],'selected'],2.6,['==',['feature-state','kind'],'owned'],1.8,2]]
+      } });
     map.addSource('national-stations', { type:'geojson', data:collection([]) });
     map.addLayer({ id:'national-stations', type:'circle', source:'national-stations', minzoom:5,
       paint:{ 'circle-color':'#8bedda','circle-opacity':0.9,'circle-stroke-color':'#153448','circle-stroke-width':0.8,
         'circle-radius':['interpolate',['linear'],['zoom'],6,1.6,12,4.2] } });
-    map.addSource('game-lines', { type:'geojson', data:collection([]) });
-    map.addLayer({ id:'game-lines-glow', type:'line', source:'game-lines',
-      filter:['==',['get','kind'],'owned'], layout:{ 'line-cap':'round','line-join':'round' },
-      paint:{ 'line-color':'#47e3c4','line-blur':5,'line-width':10,'line-opacity':0.32 } });
-    map.addLayer({ id:'game-lines-owned', type:'line', source:'game-lines',
-      filter:['==',['get','kind'],'owned'], layout:{ 'line-cap':'round','line-join':'round' },
-      paint:{ 'line-color':'#47e3c4','line-opacity':0.95,
-        'line-width':['interpolate',['linear'],['zoom'],3,2,10,3.5] } });
-    map.addLayer({ id:'game-lines-selected', type:'line', source:'game-lines',
-      filter:['==',['get','kind'],'selected'], layout:{ 'line-cap':'round','line-join':'round' },
-      paint:{ 'line-color':'#f2e6c9','line-opacity':1,
-        'line-width':['interpolate',['linear'],['zoom'],3,3,10,5] } });
     fetch('data/national/network.json').then(function (r) { return r.json(); }).then(function (geo) {
       var smoothed = smoothNetwork(geo);
-      buildIndex(smoothed);
+      buildRailGraph(smoothed);
       map.getSource('national-network')?.setData(smoothed);
     }).catch(function () { if (global.UI) global.UI.toast('全国线网数据加载失败', true); });
-    fetch('data/national/index.json').then(function (r) { return r.json(); }).then(function (feed) {
+    fetch('data/national/index.json').then(function (r) { return r.json();     }).then(function (feed) {
       realStations = feed.stations;
+      N.registerNational(feed);
+      G.ensureNational();
       // 用 GTFS 车次停靠次数给站点分级：低缩放先显示大站，拉近后显示全部
       importance = new Float32Array(feed.stations.length);
       feed.trips.forEach(function (t) {

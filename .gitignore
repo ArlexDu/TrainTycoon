@@ -3,6 +3,7 @@
 .tmp-chrome/
 
 # 常见本机/依赖垃圾
+.game-builder/
 node_modules/
 .DS_Store
 Thumbs.db
