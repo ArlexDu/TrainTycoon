@@ -9,7 +9,7 @@
   var railPathCache = {}, railFeatureCache = {}, routeGeomCache = {}, gameLinesSig = '';
   var featureKind = {};
   var cityCand = {}, cityCandSig = '';
-  var filterMode = 'all', filterCargo = '', focusedOrder = null, ownedSig = '';
+  var filterMode = 'all', filterCargo = '', focusedOrder = null;
   var followTripId = null, followProgress = -1;
   var CELL_DEG = 0.2, Q = 0.005;
   var CARGO_VOX = {
@@ -375,19 +375,25 @@
     routeGeomCache[routeId] = coords && coords.length > 1 ? coords : null;
     return routeGeomCache[routeId];
   }
-  // 已解锁站点名交给 owned-stations symbol 图层
+  // 已解锁站点名交给 owned-stations 图层，并让通用站名图层避开它们
+  var ownedFeatureState = {};
   function syncOwnedStations(st) {
-    var sig = st.cities.join(',');
-    if (sig === ownedSig) return;
-    ownedSig = sig;
-    var features = [];
+    if (!map.isSourceLoaded('national-stations')) return;
+    var next = {};
     st.cities.forEach(function (id) {
       var s = G.station(id);
-      if (s) features.push({ type:'Feature', geometry:{ type:'Point', coordinates:[s.lon, s.lat] },
-        properties:{ name:s.name } });
+      if (s && s.real) next[s.idx] = 1;
     });
-    var src = map.getSource('owned-stations');
-    if (src) src.setData(collection(features));
+    Object.keys(ownedFeatureState).forEach(function (k) {
+      if (next[k]) return;
+      map.setFeatureState({ source:'national-stations', id:+k }, { owned:null });
+      delete ownedFeatureState[k];
+    });
+    Object.keys(next).forEach(function (k) {
+      if (ownedFeatureState[k]) return;
+      map.setFeatureState({ source:'national-stations', id:+k }, { owned:true });
+      ownedFeatureState[k] = 1;
+    });
   }
   // 缓存可解锁候选，供地图上的虚线标记使用
   function syncCityCandidates(st) {
@@ -484,23 +490,24 @@
           9,['case',['==',['feature-state','kind'],'selected'],2.4,['==',['feature-state','kind'],'owned'],1.6,2],
           10,['case',['==',['feature-state','kind'],'selected'],2.6,['==',['feature-state','kind'],'owned'],1.8,2]]
       } });
-    map.addSource('national-stations', { type:'geojson', data:collection([]) });
+    map.addSource('national-stations', { type:'geojson', data:collection([]), promoteId:'id' });
     map.addLayer({ id:'national-stations', type:'circle', source:'national-stations', minzoom:5,
       paint:{ 'circle-color':'#8bedda','circle-opacity':0.9,'circle-stroke-color':'#153448','circle-stroke-width':0.8,
         'circle-radius':['interpolate',['linear'],['zoom'],6,1.6,12,4.2] } });
-    // 站名交给地图 symbol 图层（自带分级/避让/随地图缩放），不再由 overlay canvas 自绘
-    map.addLayer({ id:'national-station-labels', type:'symbol', source:'national-stations', minzoom:9,
-      filter:['>=',['get','imp'],4],
-      layout:{ 'text-field':['get','name'], 'text-font':['Noto Sans Regular'],
-        'text-size':['interpolate',['linear'],['zoom'],9,10,12,13],
-        'text-offset':[0.7,-0.7], 'text-anchor':'left', 'text-allow-overlap':false, 'text-padding':3 },
-      paint:{ 'text-color':'#a9c9d4', 'text-halo-color':'rgba(8,20,32,.9)', 'text-halo-width':1.4 } });
-    map.addSource('owned-stations', { type:'geojson', data:collection([]) });
-    map.addLayer({ id:'owned-station-labels', type:'symbol', source:'owned-stations', minzoom:6,
+    // 站名统一由一个 symbol 图层显示：已解锁站点常亮，其它站点 Z9+ 且车次停靠较多才显示
+    map.addLayer({ id:'national-station-labels', type:'symbol', source:'national-stations', minzoom:6,
       layout:{ 'text-field':['get','name'], 'text-font':['Noto Sans Regular'],
         'text-size':['interpolate',['linear'],['zoom'],6,11,12,14],
         'text-offset':[0.8,-0.9], 'text-anchor':'left', 'text-allow-overlap':false, 'text-padding':4 },
-      paint:{ 'text-color':'#f2e6c9', 'text-halo-color':'rgba(8,20,32,.95)', 'text-halo-width':2 } });
+      paint:{
+        'text-color':['case',['==',['feature-state','owned'],true],'#f2e6c9','#a9c9d4'],
+        'text-halo-color':'rgba(8,20,32,.95)', 'text-halo-width':2,
+        // zoom 只能作顶层插值的输入，分级判断放在每一档输出里
+        'text-opacity':['interpolate',['linear'],['zoom'],
+          6,['case',['==',['feature-state','owned'],true],1,0],
+          9,['case',['==',['feature-state','owned'],true],1,['>=',['get','imp'],4],1,0],
+          12,['case',['==',['feature-state','owned'],true],1,['>=',['get','imp'],4],1,0]]
+      } });
     fetch('data/national/network.json').then(function (r) { return r.json(); }).then(function (geo) {
       var smoothed = smoothNetwork(geo);
       buildRailGraph(smoothed);
@@ -516,7 +523,7 @@
         (t[4] || []).forEach(function (r) { if (r && r[0] < importance.length) importance[r[0]]++; });
       });
       var features = feed.stations.map(function (s, i) {
-        return { type:'Feature', geometry:{ type:'Point', coordinates:[s[1], s[2]] },
+        return { type:'Feature', id:i, geometry:{ type:'Point', coordinates:[s[1], s[2]] },
           properties:{ name:s[0], imp:importance[i] } };
       });
       map.getSource('national-stations')?.setData(collection(features));
@@ -542,23 +549,26 @@
     map.on('click', function (e) {
       var st = G.state;
       if (!st) return;
-      var sid = pickStation(e.point);
-      if (sid) {
-        if (global.UI && global.UI.showStationDetail) global.UI.showStationDetail(sid);
-        if (cityCand[sid]) G.buyCity(sid);
-        return;
-      }
+      if (pickStation(e.point)) return; // 站点信息由悬停浮层展示，不在地图上直接购买
       var rid = pickTrain(e.point);
       if (rid) { followTrip(rid); return; }
       followTrip(null);
       G.selectOrder(null);
-      if (global.UI && global.UI.hideStationDetail) global.UI.hideStationDetail();
+      if (global.UI && global.UI.hideStationTip) global.UI.hideStationTip();
     });
     map.on('mousemove', function (e) {
       hover = pickStation(e.point);
       map.getCanvas().style.cursor = hover || pickTrain(e.point) ? 'pointer' : '';
+      if (!global.UI) return;
+      if (hover && global.UI.showStationTip) {
+        var oe = e.originalEvent || e;
+        global.UI.showStationTip(hover, oe.clientX, oe.clientY);
+      } else if (global.UI.hideStationTip) global.UI.hideStationTip();
     });
-    map.on('mouseout', function () { hover = null; });
+    map.on('mouseout', function () {
+      hover = null;
+      if (global.UI && global.UI.hideStationTip) global.UI.hideStationTip();
+    });
     global.addEventListener('resize', function () { map.resize(); });
     // render 事件在 MapLibre 绘制完底图的同一帧触发：此时重投影 overlay，
     // 站名/站点与底图同帧合成。只靠 RAF + 33ms 节流会落后 1~2 帧，滑动时显得粘滞
