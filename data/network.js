@@ -24,8 +24,10 @@
   ];
 
   // s(id, 名称, 经度, 纬度, 等级 1枢纽/2一般/3小站, 产出, 需求)
-  function s(id, name, lon, lat, tier, produce, demand) {
-    return { id: id, name: name, lon: lon, lat: lat, tier: tier, produce: produce, demand: demand };
+  function s(id, name, lon, lat, tier, produce) {
+    var rate = rateForTier(tier);
+    return { id: id, name: name, lon: lon, lat: lat, tier: tier, produce: produce,
+      rate: rate, stock: rate * 3, stockCap: rate * 3, demands: [] };
   }
   var CO = 'coal', EL = 'electronics';
 
@@ -87,9 +89,14 @@
   ];
 
   var CARGO = {
-    coal:        { id:'coal',        name:'煤炭',     short:'煤', price:14, cap:14, load:0.90, color:'#a08a68', desc:'大宗低值 · 适合长编组低频次' },
-    electronics: { id:'electronics', name:'电子产品', short:'电', price:34, cap:6,  load:0.65, color:'#4fb6a5', desc:'高值轻量 · 适合短编组高频次' }
+    coal:        { id:'coal',        name:'煤炭',     short:'煤', icon:'煤', price:14, color:'#a08a68', desc:'大宗低值 · 冶炼与发电' },
+    ore:         { id:'ore',         name:'矿石',     short:'矿', icon:'矿', price:20, color:'#b07d57', desc:'冶炼原料 · 中值中量' },
+    cotton:      { id:'cotton',      name:'棉花',     short:'棉', icon:'棉', price:26, color:'#d8d2c0', desc:'轻纺原料 · 轻抛货' },
+    grain:       { id:'grain',       name:'粮食',     short:'粮', icon:'粮', price:18, color:'#d6b45e', desc:'民生大宗 · 稳定需求' },
+    electronics: { id:'electronics', name:'电子产品', short:'电', icon:'电', price:34, color:'#4fb6a5', desc:'高值轻量 · 高价订单' }
   };
+  var CARGO_IDS = Object.keys(CARGO);
+  function rateForTier(tier) { return tier === 1 ? 6 : (tier === 2 ? 4 : 2); }
 
   // speed 影响可排班次，haul 为该车型允许的最大编组，costKm 为每公里基础牵引成本
   var TRAINS = [
@@ -114,9 +121,9 @@
     },
     {
       id:'zhengzhou', name:'郑州', title:'中原集散', icon:'▥', corridor:'home_zhengzhou',
-      desc:'陇海与京广交汇处，牵引成本更低且多一节车底，适合长编组大宗货。',
-      buff:{ cost:0.85, cars:1 },
-      lines:['开局开放：郑州周围一圈小站点','里程牵引成本 −15%','初始车底 +1 节']
+      desc:'陇海与京广交汇处，牵引成本更低且启动资金更充裕，适合多线并行接单。',
+      buff:{ cost:0.85, cash:1200 },
+      lines:['开局开放：郑州周围一圈小站点','里程牵引成本 −15%','初始资金 +1,200']
     },
     {
       id:'chengdu', name:'成都', title:'西部开局', icon:'▦', corridor:'home_chengdu',
@@ -133,17 +140,17 @@
     REAL.length = 0;
     Object.keys(realById).forEach(function (k) { delete realById[k]; });
     (feed.stations || []).forEach(function (r, i) {
-      var lon = Number(r[1]), lat = Number(r[2]), best = STATIONS[0], bd = Infinity;
-      STATIONS.forEach(function (h) {
+      var lon = Number(r[1]), lat = Number(r[2]), best = STATIONS[0], bestIdx = 0, bd = Infinity;
+      STATIONS.forEach(function (h, hi) {
         var dx = (h.lon - lon) * Math.cos((h.lat + lat) * Math.PI / 360) * 111;
         var dy = (h.lat - lat) * 111;
         var d = dx * dx + dy * dy;
-        if (d < bd) { bd = d; best = h; }
+        if (d < bd) { bd = d; best = h; bestIdx = hi; }
       });
-      var flip = i % 2 === 1;
+      var rate = rateForTier(3);
       var st = { id:'g' + i, name:String(r[0]), lon:lon, lat:lat, tier:3,
-        produce:flip ? best.demand : best.produce,
-        demand:flip ? best.produce : best.demand,
+        produce:CARGO_IDS[(i + bestIdx) % CARGO_IDS.length],
+        rate:rate, stock:rate * 3, stockCap:rate * 3, demands:[],
         hub:best.id, idx:i, real:true };
       REAL.push(st); realById[st.id] = st;
     });
@@ -153,11 +160,13 @@
   // GTFS 快照 → 本原型数据结构（正式接入点）
   // parsed: { stops:[{stop_id,stop_name,stop_lon,stop_lat}], trips:[{id,stop_ids:[...]}] }
   function buildFromGtfs(parsed) {
-    var stations = (parsed.stops || []).map(function (r) {
+    var stations = (parsed.stops || []).map(function (r, i) {
+      var rate = rateForTier(2);
       return {
         id: String(r.stop_id), name: String(r.stop_name),
         lon: Number(r.stop_lon), lat: Number(r.stop_lat),
-        tier: 2, produce: null, demand: null
+        tier: 2, produce: CARGO_IDS[i % CARGO_IDS.length],
+        rate: rate, stock: rate * 3, stockCap: rate * 3, demands: []
       };
     });
     var corridors = (parsed.trips || []).map(function (t, i) {

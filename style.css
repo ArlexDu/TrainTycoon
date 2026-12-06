@@ -172,3 +172,41 @@ input[type=range]{width:100%;margin:0 0 12px;accent-color:var(--accent);height:1
 .tut-goal.done{color:var(--accent);border-color:var(--accent)}
 .tutorial .primary{padding:6px;font-size:11px;box-shadow:none}
 .tut-focus{outline:3px solid var(--accent);outline-offset:3px}
+
+/* 供需徽标筛选器与图例 */
+.sw.produce{width:8px;height:8px;background:#d6b45e}
+.sw.demand{width:8px;height:8px;border-radius:50%;background:#4fb6a5}
+.map-tools select.mini{font-size:10px;padding:3px 4px;max-width:96px}
+
+/* 需求板 */
+.orders{display:flex;flex-direction:column;gap:4px;max-height:210px;overflow-y:auto}
+.orders::-webkit-scrollbar{width:6px}
+.orders::-webkit-scrollbar-thumb{background:var(--line)}
+.order-item{display:flex;align-items:center;gap:7px;background:var(--bg2);border:1px solid var(--line);padding:5px 7px;font-size:11px;cursor:pointer}
+.order-item:hover{border-color:var(--accent2)}
+.order-item.sel{border-color:var(--accent)}
+.order-item.on{background:#2a2a1c;border-color:var(--accent)}
+.order-item.urgent .oi-meta{color:var(--red)}
+.oi-dot{width:9px;height:9px;display:inline-block;flex:none}
+.oi-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.oi-meta{color:var(--accent2);flex:none;font-size:10px}
+
+/* 派车面板 */
+#train-choice{flex-wrap:wrap}
+#train-choice button{flex:1 1 45%;font-size:10px;padding:5px 2px}
+#train-choice button:disabled{opacity:.4}
+.loads{display:flex;flex-direction:column;gap:4px;margin-bottom:9px}
+.load-item{display:flex;align-items:center;gap:7px;background:var(--bg2);border:1px solid var(--line);padding:4px 7px;font-size:11px}
+.load-item span:nth-child(2){flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.li-dot{width:8px;height:8px;flex:none}
+
+/* 站点详情卡 */
+.station-card{position:absolute;right:16px;top:60px;width:230px;z-index:6;background:var(--panel);border:2px solid var(--accent);box-shadow:var(--shadow);padding:10px;font-size:11px}
+.station-card.hidden{display:none}
+.sc-head{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:bold;margin-bottom:8px}
+.sc-head .dim{margin-left:auto}
+.sc-head button{background:none;border:none;color:var(--dim);font-size:15px}
+.sc-row{display:flex;align-items:center;gap:6px;padding:3px 0;line-height:1.5}
+.sc-label{color:var(--accent2);font-size:10px;border-top:1px dashed var(--line);margin:8px 0 4px;padding-top:5px}
+.sc-actions{display:flex;gap:6px;margin-top:9px}
+.sc-actions .mini{flex:1;font-size:10px;padding:5px 2px}

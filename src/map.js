@@ -9,9 +9,13 @@
   var railPathCache = {}, railFeatureCache = {}, routeGeomCache = {}, gameLinesSig = '';
   var featureKind = {};
   var cityCand = {}, cityCandSig = '';
+  var labelGrid = {}, filterMode = 'all', filterCargo = '';
   var CELL_DEG = 0.2, Q = 0.005;
   var CARGO_VOX = {
     coal:        { base:'#6d6352', light:'#948872', dark:'#3f3930' },
+    ore:         { base:'#8a6244', light:'#bd8e66', dark:'#4b3424' },
+    cotton:      { base:'#c6c2b2', light:'#f2eee0', dark:'#85816f' },
+    grain:       { base:'#b8973f', light:'#ecd479', dark:'#6f5922' },
     electronics: { base:'#3f9c90', light:'#8ff0dc', dark:'#215d57' }
   };
   var BOUNDS = [[73, 18], [135, 54]];
@@ -96,25 +100,81 @@
     if (outline) { ctx.strokeStyle = outline; ctx.lineWidth = 1; ctx.strokeRect(X + .5, Y + .5, s - 1, s - 1); }
   }
 
+  function labelFree(x, y) {
+    var k = Math.floor(x / 72) + '|' + Math.floor(y / 20);
+    if (labelGrid[k]) return false;
+    labelGrid[k] = 1;
+    return true;
+  }
+  function demandText(s) {
+    return (s.demands || []).map(function (d) {
+      return (N.cargo[d.cargo] ? N.cargo[d.cargo].short : '?') + d.qty;
+    }).join(' · ');
+  }
+  function filterHit(s) {
+    var demands = s.demands || [];
+    if (filterCargo) {
+      var hit = s.produce === filterCargo || demands.some(function (d) { return d.cargo === filterCargo; });
+      if (!hit) return false;
+    }
+    if (filterMode === 'demand' && !demands.length) return false;
+    if (filterMode === 'stock' && !s.stock) return false;
+    return true;
+  }
+  // L0 只画色块/角标，L1 紧凑数字，L2 站名 + 产出/需求明细
+  function badge(st, s, t, lod) {
+    var cargo = N.cargo[s.produce], demands = s.demands || [];
+    if (cargo) {
+      var X = Math.round(t.x), Y = Math.round(t.y);
+      ctx.fillStyle = cargo.color; ctx.fillRect(X + 6, Y + 4, 5, 5);
+      ctx.strokeStyle = 'rgba(8,20,32,.9)'; ctx.lineWidth = 1;
+      ctx.strokeRect(X + 5.5, Y + 3.5, 6, 6);
+    }
+    demands.slice(0, 2).forEach(function (d, i) {
+      var c = N.cargo[d.cargo]; if (!c) return;
+      var x = Math.round(t.x) + 7 + i * 7, y = Math.round(t.y) - 9;
+      ctx.beginPath(); ctx.arc(x, y, 2.5, 0, Math.PI * 2);
+      ctx.fillStyle = c.color; ctx.fill();
+      if (d.due - st.month <= 2) { ctx.strokeStyle = '#d9645c'; ctx.lineWidth = 1; ctx.stroke(); }
+    });
+    // 网格已被占用（含真实站名）时降级为 L0 小色块，避免文字堆叠
+    if (lod === 0 || !labelFree(t.x + 10, t.y - 12)) return;
+    var full = lod >= 2;
+    ctx.font = '10px monospace'; ctx.textAlign = 'left'; ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(8,20,32,.92)'; ctx.fillStyle = '#d8fff2';
+    var text = full
+      ? s.name + ' 产出 ' + s.stock + '/月' + s.rate + (demands.length ? ' 需 ' + demandText(s) : '')
+      : (cargo ? cargo.short : '—') + s.stock + (demands.length ? ' 需 ' + demandText(s) : '');
+    var x = Math.round(t.x) + 10, y = Math.round(t.y) - 12;
+    ctx.strokeText(text, x, y); ctx.fillText(text, x, y);
+  }
   function stations(st, dim) {
+    var z = map.getZoom(), lod = z < 6 ? 0 : (z < 9 ? 1 : 2);
+    var focus = {}, plan = null;
+    if (st.selectedOrder) {
+      var order = G.demandById(st.selectedOrder);
+      if (order) focus[order.city] = 1;
+      plan = G.estimate();
+      plan.load.forEach(function (l) { focus[l.from] = 1; });
+      plan.stops.forEach(function (id) { focus[id] = 1; });
+    }
     st.cities.forEach(function (id) {
       var s = G.station(id); if (!s) return;
-      var t = sp(id), home = id === st.home;
+      var t = sp(id);
+      if (t.x < -30 || t.x > W + 30 || t.y < -30 || t.y > H + 30) return;
+      var home = id === st.home, faded = dim && !focus[id];
       var r = home ? 6 : 4, core = home ? '#ffd27a' : '#7fe9d0';
-      pixelDot(t.x, t.y, r + 4, core, dim ? .06 : .15);
-      pixelDot(t.x, t.y, r + 2, core, dim ? .12 : .34);
-      pixelDot(t.x, t.y, r, core, dim ? .45 : 1);
-      if (!dim) pixelDot(t.x - 1, t.y - 1, 1, '#ffffff', .85);
-      if ((home || map.getZoom() > 6) && !dim) {
-        ctx.fillStyle = '#f2e6c9'; ctx.font = '10px monospace'; ctx.textAlign = 'center';
-        ctx.fillText(s.name, t.x, t.y - r - 6);
-      }
+      pixelDot(t.x, t.y, r + 4, core, faded ? .06 : .15);
+      pixelDot(t.x, t.y, r + 2, core, faded ? .12 : .34);
+      pixelDot(t.x, t.y, r, core, faded ? .35 : 1);
+      if (!faded) pixelDot(t.x - 1, t.y - 1, 1, '#ffffff', .85);
+      if (!faded && filterHit(s)) badge(st, s, t, lod);
     });
     if (!dim) {
       ctx.save();
       ctx.setLineDash([3, 3]); ctx.strokeStyle = 'rgba(232,163,61,.8)'; ctx.lineWidth = 1;
       Object.keys(cityCand).forEach(function (id) {
-        var s = G.station(id); if (!s) return;
+        var s = G.station(id); if (!s || !filterHit(s)) return;
         var t = sp(id);
         ctx.strokeRect(Math.round(t.x) - 7.5, Math.round(t.y) - 7.5, 15, 15);
       });
@@ -128,24 +188,22 @@
       ctx.fillText('★ 基地', b.x, b.y + 22);
     }
     if (hover && !dim) {
-      var t2 = sp(hover);
+      var t2 = sp(hover), s2 = G.station(hover);
       ctx.strokeStyle = '#f2e6c9'; ctx.lineWidth = 1;
       ctx.strokeRect(t2.x - 12.5, t2.y - 12.5, 25, 25);
-      var s2 = G.station(hover);
       ctx.fillStyle = '#f2e6c9'; ctx.font = '11px monospace'; ctx.textAlign = 'left';
-      var tag = G.stationAvailable(hover) ? '' : (cityCand[hover] ? ' · 可解锁 ' + cityCand[hover].price : ' · 未解锁');
-      ctx.fillText(s2.name + ' · 产' + (N.cargo[s2.produce] || { short:'—' }).short + ' 需' +
-        (N.cargo[s2.demand] || { short:'—' }).short + tag, t2.x + 12, t2.y - 10);
+      var one = s2.name + ' · ' + (N.cargo[s2.produce] ? '产' + N.cargo[s2.produce].short + ' ' + s2.stock : '无产出') +
+        (s2.demands && s2.demands.length ? ' · 需 ' + demandText(s2) : '');
+      ctx.fillText(one, t2.x + 12, t2.y - 10);
     }
   }
-  // 拉近后显示真实车站名：只处理视口内站点，用网格做简单标签避让
+  // 拉近后显示真实车站名：与供需徽标共用避让网格
   function realStationLabels() {
     var z = map.getZoom();
     if (z < 9 || !realStations.length) return;
     var minImp = z >= 11 ? 0 : (z >= 10 ? 2 : 8); // Z9 大站、Z10 中等站、Z11 全部
-    var cellW = 72;
     var b = map.getBounds(), west = b.getWest(), east = b.getEast(), south = b.getSouth(), north = b.getNorth();
-    var used = {}, size = 12;
+    var size = 12;
     ctx.font = size + 'px monospace'; ctx.textAlign = 'left'; ctx.lineWidth = 3;
     ctx.strokeStyle = 'rgba(8,20,32,.92)'; ctx.fillStyle = '#d8fff2';
     for (var i = 0; i < realStations.length; i++) {
@@ -154,16 +212,13 @@
       if (lon < west || lon > east || lat < south || lat > north) continue;
       var p = map.project([lon, lat]);
       if (p.x < 8 || p.x > W - 60 || p.y < 12 || p.y > H - 8) continue;
-      var key = Math.floor(p.x / cellW) + '|' + Math.floor(p.y / 20);
-      if (used[key]) continue;
-      used[key] = 1;
+      if (!labelFree(p.x + 8, p.y - 6)) continue;
       var x = Math.round(p.x) + 8, y = Math.round(p.y) - 6;
       ctx.strokeText(s[0], x, y); ctx.fillText(s[0], x, y);
     }
   }
   function draft(st) {
-    var d = st.draft;
-    d.stops.forEach(function (id, i) {
+    G.estimate().stops.forEach(function (id, i) {
       var t = sp(id);
       box(t.x - 5, t.y - 5, 10, 10, '#e8a33d', '#0a1422');
       ctx.fillStyle = '#1a1206'; ctx.font = 'bold 9px monospace'; ctx.textAlign = 'center';
@@ -171,20 +226,24 @@
     });
   }
   function highlight(st) {
-    var r = st.fleet.filter(function (x) { return x.id === st.selectedRoute; })[0];
-    if (!r) return;
-    r.stops.forEach(function (id, i) {
-      var t = sp(id);
-      box(t.x - 5, t.y - 5, 10, 10, '#e8a33d', '#0a1422');
-      ctx.fillStyle = '#1a1206'; ctx.font = 'bold 9px monospace'; ctx.textAlign = 'center';
-      ctx.fillText(String(i + 1), t.x + .5, t.y + 3);
+    if (!st.selectedOrder) return;
+    var d = G.demandById(st.selectedOrder), e = G.estimate();
+    if (d) {
+      var t = sp(d.city);
+      ctx.strokeStyle = '#f2e6c9'; ctx.lineWidth = 1;
+      ctx.strokeRect(t.x - 11.5, t.y - 11.5, 23, 23);
       ctx.fillStyle = '#f2e6c9'; ctx.font = 'bold 11px monospace'; ctx.textAlign = 'center';
-      ctx.fillText(G.station(id).name, t.x, t.y - 10);
+      ctx.fillText('目的 ' + G.station(d.city).name, t.x, t.y - 16);
+    }
+    e.load.forEach(function (l) {
+      var p = sp(l.from);
+      ctx.fillStyle = '#e8a33d'; ctx.font = 'bold 10px monospace'; ctx.textAlign = 'center';
+      ctx.fillText('装 ' + N.cargo[l.cargo].short + ' ×' + l.units, p.x, p.y + 20);
     });
   }
-  // 沿行程折线按累计里程插值，去程/回程循环
-  function positionOn(stops, t, r) {
-    var pts = r && netFeatures ? pathFor(stops, r.id) : null;
+  // 沿行程折线按累计里程做单向进度插值
+  function positionOn(stops, t, tripId) {
+    var pts = tripId && netFeatures ? pathFor(stops, tripId) : null;
     if (!pts || pts.length < 2) pts = stops.map(function (id) { var s = G.station(id); return [s.lon, s.lat]; });
     var segs = [], total = 0;
     for (var i = 0; i < pts.length - 1; i++) {
@@ -192,7 +251,7 @@
       segs.push({ a:pts[i], b:pts[i + 1], d:d }); total += d;
     }
     if (!total) return null;
-    var u = t < .5 ? t * 2 : (1 - t) * 2, target = u * total, acc = 0;
+    var target = Math.max(0, Math.min(1, t)) * total, acc = 0;
     for (var j = 0; j < segs.length; j++) {
       if (acc + segs[j].d >= target) {
         var f = (target - acc) / segs[j].d;
@@ -203,35 +262,32 @@
     }
     return null;
   }
-  function trains(st, now) {
+  function trains(st) {
     trainPos = [];
-    st.fleet.forEach(function (r, idx) {
-      var phase = (r.phase + now / 1000 * 0.035 * G.train(st.train).speed + idx * 0.11) % 1;
-      var pos = positionOn(r.stops, phase, r);
+    var tr = G.train(st.train), step = 11;
+    st.trips.forEach(function (trip) {
+      var pos = positionOn(trip.stops, trip.progress, trip.id);
       if (!pos) return;
-      var sel = st.selectedRoute === r.id;
-      trainPos.push({ id:r.id, x:pos.x, y:pos.y });
+      trainPos.push({ id:trip.id, x:pos.x, y:pos.y });
       var len = Math.sqrt(pos.dx * pos.dx + pos.dy * pos.dy) || 1;
       var ux = pos.dx / len, uy = pos.dy / len;
-      var tr = G.train(st.train), cvox = CARGO_VOX[r.cargo], step = 11;
-      for (var k = 0; k <= r.cars; k++) {
+      var cargoByCar = [];
+      trip.load.forEach(function (l) {
+        for (var q = 0; q < l.units; q++) cargoByCar.push(l.cargo);
+      });
+      for (var k = 0; k <= tr.haul; k++) {
         var x = pos.x - ux * k * step - 4.5, y = pos.y - uy * k * step - 4.5;
         if (k === 0) {
-          voxel(x - 1, y - 1, 11, tr.color, shade(tr.color, 55), shade(tr.color, -65), sel ? '#f2e6c9' : null);
+          voxel(x - 1, y - 1, 11, tr.color, shade(tr.color, 55), shade(tr.color, -65));
           ctx.fillStyle = shade(tr.color, -80); ctx.fillRect(Math.round(x + 2), Math.round(y - 4), 3, 3);
         } else {
-          voxel(x, y, 9, cvox.base, cvox.light, cvox.dark, sel ? '#f2e6c9' : null);
+          var cvox = CARGO_VOX[cargoByCar[k - 1]] || CARGO_VOX.coal;
+          voxel(x, y, 9, cvox.base, cvox.light, cvox.dark);
           var gx = Math.round(x + 2), gy = Math.round(y - 3);
-          if (r.cargo === 'coal') {
-            ctx.fillStyle = cvox.light; ctx.fillRect(gx, gy, 3, 3); ctx.fillRect(gx + 4, gy - 1, 3, 3);
-            ctx.fillStyle = cvox.dark; ctx.fillRect(gx + 1, gy + 1, 2, 2);
-          } else {
-            ctx.fillStyle = '#8ff0dc'; ctx.fillRect(gx, gy, 4, 3);
-            ctx.fillStyle = '#215d57'; ctx.fillRect(gx, gy + 2, 4, 1);
-          }
+          ctx.fillStyle = cvox.light; ctx.fillRect(gx, gy, 4, 3);
+          ctx.fillStyle = cvox.dark; ctx.fillRect(gx, gy + 3, 4, 1);
         }
       }
-      if (sel) { ctx.strokeStyle = '#f2e6c9'; ctx.lineWidth = 1; ctx.strokeRect(Math.round(pos.x) - 9.5, Math.round(pos.y) - 9.5, 19, 19); }
     });
   }
 
@@ -262,10 +318,11 @@
     ctx.clearRect(0, 0, W, H);
     var st = G.state;
     if (ready && st) {
-      var dim = !!st.selectedRoute;
+      var dim = !!st.selectedOrder;
+      labelGrid = {};
       syncCityCandidates(st);
       syncGameLines(st);
-      realStationLabels(); stations(st, dim); draft(st); highlight(st); trains(st, now);
+      realStationLabels(); stations(st, dim); draft(st); highlight(st); trains(st);
     } else { trainPos = []; }
   }
   // 静止时维持列车动画；相机变化的帧交给 map 'render' 事件立即重绘
@@ -409,11 +466,11 @@
   // 直接给地图已有的线网要素着色，不再叠加任何自绘高亮图层
   function syncGameLines(st) {
     if (!netFeatures || !nodeFeatures || !map.isSourceLoaded('national-network')) return;
-    var sig = st.cities.join(',') + '|' + st.selectedRoute;
+    var sig = st.cities.join(',') + '|' + st.selectedOrder;
     if (sig === gameLinesSig) return;
     gameLinesSig = sig;
-    var kind = {}, selected = {}, sel = st.fleet.filter(function (r) { return r.id === st.selectedRoute; })[0];
-    if (sel) G.intervalsOf(sel.stops).forEach(function (k) { selected[k] = 1; });
+    var kind = {}, selected = {};
+    if (st.selectedOrder) G.estimate().intervals.forEach(function (k) { selected[k] = 1; });
     var g = G.graph(), seen = {};
     st.cities.forEach(function (a) {
       (g.adj[a] || []).forEach(function (b) {
@@ -498,12 +555,23 @@
     map.touchZoomRotate.disableRotation();
     map.once('style.load', function () { ready = true; loadNational(); });
     map.on('click', function (e) {
-      if (!G.state) return;
+      var st = G.state;
+      if (!st) return;
       var sid = pickStation(e.point);
-      if (sid) { G.addStop(sid); return; }
+      if (sid) {
+        if (global.UI && global.UI.showStationCard) global.UI.showStationCard(sid);
+        if (cityCand[sid]) G.buyCity(sid);
+        return;
+      }
       var rid = pickTrain(e.point);
-      if (rid) { G.selectRoute(rid); return; }
-      G.selectRoute(null);
+      if (rid) {
+        var trip = st.trips.filter(function (x) { return x.id === rid; })[0];
+        var oid = trip && trip.load[0] && trip.load[0].orders[0];
+        if (oid) G.selectOrder(oid);
+        return;
+      }
+      G.selectOrder(null);
+      if (global.UI && global.UI.hideStationCard) global.UI.hideStationCard();
     });
     map.on('mousemove', function (e) {
       hover = pickStation(e.point);
@@ -531,6 +599,10 @@
     zoomBy:function (f) { map.zoomTo(map.getZoom() + (f > 1 ? 1 : -1), { duration:220 }); },
     resetView:function () { map.fitBounds(new ml.LngLatBounds(BOUNDS[0], BOUNDS[1]), { padding:OVERVIEW_PADDING, duration:650 }); },
     zoom:function () { return map.getZoom(); },
-    debugView:function (z, lng, lat) { map.jumpTo({ center:[lng, lat], zoom:z }); }
+    debugView:function (z, lng, lat) { map.jumpTo({ center:[lng, lat], zoom:z }); },
+    setFilter:function (mode, cargo) {
+      filterMode = mode || 'all'; filterCargo = cargo || '';
+      if (G.state) draw(global.performance.now());
+    }
   };
 })(window);

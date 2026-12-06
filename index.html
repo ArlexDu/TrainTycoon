@@ -27,7 +27,8 @@
         <div class="legend">
           <span><i class="sw owned"></i>已解锁站点间真实线路</span>
           <span><i class="sw locked"></i>未解锁站点</span>
-          <span><i class="sw selected"></i>选中车次线路</span>
+          <span><i class="sw produce"></i>产出色块</span>
+          <span><i class="sw demand"></i>需求圆点</span>
           <span><i class="sw hub"></i>基地 / 枢纽</span>
           <span><i class="sw train"></i>体素列车 / 货物</span>
         </div>
@@ -37,53 +38,57 @@
         <button class="mini" id="zoom-out" title="缩小">−</button>
         <button class="mini" id="zoom-reset" title="重置视图">⤢</button>
         <span class="dim" id="zoom-label">100%</span>
+        <select class="mini" id="filter-mode" title="站点徽标筛选">
+          <option value="all">全部</option>
+          <option value="demand">只看有需求</option>
+          <option value="stock">只看有库存</option>
+        </select>
+        <select class="mini" id="filter-cargo" title="按货种筛选"><option value="">全货种</option></select>
       </div>
-      <div class="map-hint" id="map-hint">OpenFreeMap 真实底图 + 全国 GTFS 线网 · Z9 起显示真实站名（看右下角 Z 值）· 点亮色站点编行程，橙色虚线框可解锁</div>
+      <div class="map-hint" id="map-hint">地图徽标 = 产出色块(库存) / 需求圆点(欠量) · 点站点看详情 · 需求板接单后派车 · 橙色虚线框可解锁</div>
+      <div id="station-card" class="station-card hidden"></div>
       <div class="toast" id="toast"></div>
     </section>
 
     <aside class="side">
       <div class="panel">
-        <div class="panel-head"><span>01 / 行程编排</span><span class="panel-tag">ROUTE</span></div>
+        <div class="panel-head"><span>01 / 需求板</span><span class="panel-tag">ORDERS</span></div>
         <div class="panel-body">
-          <div class="field-label">站点序列 <span class="dim">（点击地图追加，自动补全路径）</span></div>
-          <div class="chips" id="route-chips"><span class="empty">尚未选择站点</span></div>
-          <div class="row-btn">
-            <button class="mini" id="route-undo">撤销一站</button>
-            <button class="mini" id="route-clear">清空</button>
-          </div>
+          <div class="field-label">待满足需求 <span class="dim" id="demand-count">按截止月排序</span></div>
+          <div class="orders" id="demand-board"></div>
+        </div>
+      </div>
 
-          <div class="field-label">载运货种</div>
-          <div class="seg" id="cargo-seg"></div>
-
-          <div class="field-label">车底编组 <b id="cars-val">3</b> 节 <span class="dim" id="cars-cap"></span></div>
-          <input type="range" id="cars-range" min="2" max="6" value="3" step="1">
-
-          <div class="field-label">每月班次 <b id="freq-val">3</b> 次 <span class="dim" id="freq-cap"></span></div>
-          <input type="range" id="freq-range" min="1" max="6" value="3" step="1">
-
+      <div class="panel">
+        <div class="panel-head"><span>02 / 派车</span><span class="panel-tag">DISPATCH</span></div>
+        <div class="panel-body">
+          <div class="field-label">已接订单 <span class="dim">（点需求板条目接入，可多选）</span></div>
+          <div class="chips" id="draft-orders"><span class="empty">尚未选择订单</span></div>
+          <div class="field-label">空闲列车</div>
+          <div class="seg" id="train-choice"></div>
+          <div class="field-label">装载分配 <span class="dim">（车厢数由列车等级决定）</span></div>
+          <div class="loads" id="load-list"></div>
           <div class="estimate" id="estimate"></div>
-          <button class="primary" id="launch-btn">开行班列</button>
-
-          <div class="field-label spaced">在营班列 <span class="dim" id="fleet-count"></span></div>
+          <button class="primary" id="launch-btn">确认发车</button>
+          <div class="field-label spaced">在途列车 <span class="dim" id="fleet-count"></span></div>
           <div class="fleet" id="fleet"></div>
         </div>
       </div>
 
       <div class="panel">
-        <div class="panel-head"><span>02 / 财富与升级</span><span class="panel-tag">UPGRADE</span></div>
+        <div class="panel-head"><span>03 / 财富与升级</span><span class="panel-tag">UPGRADE</span></div>
         <div class="panel-body">
           <div class="field-label">周边站点解锁 <span class="dim">（按东南西北方向、距已解锁站点的距离逐站开放）</span></div>
           <div class="shop" id="city-shop"></div>
           <div class="field-label spaced">车辆换代</div>
           <div class="shop" id="train-shop"></div>
-          <div class="field-label spaced">设施改造</div>
+          <div class="field-label spaced">车队与设施</div>
           <div class="shop" id="facility-shop"></div>
         </div>
       </div>
 
       <div class="panel">
-        <div class="panel-head"><span>03 / 月度结算</span><span class="panel-tag">LEDGER</span></div>
+        <div class="panel-head"><span>04 / 月度结算</span><span class="panel-tag">LEDGER</span></div>
         <div class="panel-body"><div class="ledger" id="ledger"><span class="empty">尚未结算，点击底部「推进一月」。</span></div></div>
       </div>
     </aside>
@@ -91,8 +96,8 @@
 
   <footer class="timeline">
     <div class="timeline-head">
-      <span>运行图节拍条 <span class="dim">/ TIMETABLE</span></span>
-      <span class="dim" id="timetable-hint">每条班列按真实站间耗时循环</span>
+      <span>在途列车 <span class="dim">/ IN TRANSIT</span></span>
+      <span class="dim" id="timetable-hint">进度 / ETA · 点条目高亮行程</span>
     </div>
     <div class="timeline-rows" id="timeline-rows"></div>
     <div class="controls">
@@ -108,7 +113,7 @@
 <div id="start-screen" class="overlay">
   <div class="start-box">
     <div class="start-head"><span class="brand-mark">▦</span> 选择你的基地城市 <span class="ver">开局</span></div>
-    <div class="start-sub">全国铁路网已在地图上，开局会自动开放基地周围的一圈小站点。基地决定你的起步位置与专属加成 —— 之后按距离逐站解锁、换车、加挂车厢。</div>
+    <div class="start-sub">全国铁路网已在地图上，开局会自动开放基地周围的一圈小站点。看地图上的产出与需求 → 在需求板接单 → 分配车厢发车 → 交付赚钱，再按距离逐站解锁扩张。</div>
     <div class="base-cards" id="base-cards"></div>
     <div class="start-foot">
       <span class="dim" id="start-info">点击一张卡片查看加成</span>

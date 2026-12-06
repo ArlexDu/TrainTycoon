@@ -1,4 +1,4 @@
-/* 面板交互与渲染 */
+/* 面板交互与渲染：需求板 → 派车 → 交付 → 升级 */
 (function (global) {
   'use strict';
   var G = global.Game, N = global.NETWORK;
@@ -19,77 +19,88 @@
 
   function renderStats(st) {
     var last = st.ledger ? st.ledger.total : 0;
-    var gross = st.fleet.reduce(function (a, r) { return a + r.profit; }, 0);
     var items = [
       ['资金', num(st.cash), 'gold'],
       ['月份', '第 ' + st.month + ' 月', ''],
-      ['在营月毛利', fmt(gross), gross >= 0 ? 'good' : 'bad'],
-      ['上月净利', fmt(last), last >= 0 ? 'good' : 'bad'],
+      ['待满足需求', String(G.allDemands().length), ''],
+      ['在途列车', st.trips.length + '/' + st.fleet.length, ''],
       ['已解锁站点', st.cities.length + '/' + (N.real.length || N.stations.length), ''],
       ['净资产', num(G.netWorth()), '']
     ];
     el('stats').innerHTML = items.map(function (x) {
       return '<div class="stat"><span class="k">' + x[0] + '</span><span class="v ' + x[2] + '">' + x[1] + '</span></div>';
     }).join('');
-    el('clock').textContent = '第 ' + st.month + ' 月 · 基地 ' + st.base.name + '（' + st.base.title + '）· ' + G.train(st.train).name + ' · 车底 ' + st.cars + ' 节';
+    el('clock').textContent = '第 ' + st.month + ' 月 · 基地 ' + st.base.name + '（' + st.base.title + '）· ' +
+      G.train(st.train).name + ' · 车队 ' + st.fleet.length + ' 列';
     el('map-sub').textContent = '（' + N.meta.snapshot +
       (N.meta.realStations ? ' · 真实站点 ' + N.meta.realStations : '') +
       ' · 已解锁 ' + st.cities.length + '/' + (N.real.length || N.stations.length) + ' 真实站点）';
   }
 
-  function renderDraft(st) {
-    var d = st.draft, e = G.estimate();
-    el('route-chips').innerHTML = d.stops.length
-      ? d.stops.map(function (id, i) { return '<span class="chip' + (i === 0 || i === d.stops.length - 1 ? ' end' : '') + '">' + esc(G.station(id).name) + '</span>'; }).join('')
-      : '<span class="empty">尚未选择站点</span>';
+  function renderDemandBoard(st) {
+    var list = G.allDemands();
+    el('demand-count').textContent = list.length + ' 条 · 按截止月排序';
+    el('demand-board').innerHTML = list.length ? list.map(function (d) {
+      var c = N.cargo[d.cargo];
+      var cls = 'order-item' + (st.selectedOrder === d.id ? ' sel' : '') +
+        (st.draft.orderIds.indexOf(d.id) >= 0 ? ' on' : '') +
+        (d.due - st.month <= 2 ? ' urgent' : '');
+      return '<div class="' + cls + '" data-order="' + d.id + '" title="点击接入派车">' +
+        '<span class="oi-dot" style="background:' + c.color + '"></span>' +
+        '<span class="oi-name">' + esc(c.short) + ' ×' + d.qty + ' <span class="dim">' + esc(d.cityName) + '</span></span>' +
+        '<span class="oi-meta">M' + d.due + ' · ' + num(d.reward) + '</span></div>';
+    }).join('') : '<span class="empty">暂无需求，推进一月刷新订单池</span>';
+  }
 
-    el('cargo-seg').innerHTML = Object.keys(N.cargo).map(function (k) {
-      var c = N.cargo[k];
-      return '<button data-cargo="' + k + '" class="' + (d.cargo === k ? 'on' : '') + '" title="' + esc(c.desc) + '"><i class="dot" style="background:' + c.color + '"></i>' + c.name + '</button>';
+  function renderDispatch(st) {
+    var e = G.estimate(), d = st.draft;
+    el('draft-orders').innerHTML = d.orderIds.length ? d.orderIds.map(function (id) {
+      var o = G.demandById(id);
+      return o ? '<span class="chip end" data-drop="' + id + '" title="点击移除">' +
+        esc(N.cargo[o.cargo].short) + ' ×' + o.qty + ' @' + esc(G.station(o.city).name) + ' ✕</span>' : '';
+    }).join('') : '<span class="empty">尚未选择订单</span>';
+    el('train-choice').innerHTML = st.fleet.map(function (t) {
+      var idle = t.status === 'idle';
+      return '<button data-loco="' + t.id + '" class="' + (d.trainId === t.id ? 'on' : '') + '"' +
+        (idle ? '' : ' disabled') + '>' + esc(t.name) + (idle ? '' : ' 在途') + '</button>';
     }).join('');
-
-    var mc = Math.max(1, G.maxCars()), mf = G.maxFreq(d.cars);
-    var cr = el('cars-range'), fr = el('freq-range');
-    cr.max = Math.max(2, mc); cr.value = d.cars; fr.max = mf; fr.value = d.freq;
-    el('cars-val').textContent = d.cars;
-    el('freq-val').textContent = d.freq;
-    el('cars-cap').textContent = '上限 ' + mc + ' 节（到发线 ' + G.platformMaxCars() + ' / 牵引 ' + G.train(st.train).haul + ' / 空闲 ' + (st.cars - G.allocatedCars()) + '）';
-    el('freq-cap').textContent = '上限 ' + mf + ' 次（编组越短、车辆越快，班次越密）';
+    el('load-list').innerHTML = e.load.length ? e.load.map(function (l) {
+      var c = N.cargo[l.cargo], o = G.demandById(l.orders[0]);
+      return '<div class="load-item"><span class="li-dot" style="background:' + c.color + '"></span>' +
+        '<span>' + esc(c.short) + ' ×' + l.units + ' · ' + esc(G.station(l.from).name) + ' → ' +
+        esc(o ? G.station(o.city).name : '') + '</span><span class="dim">欠 ' + (o ? o.qty : '—') + '</span></div>';
+    }).join('') : '<span class="empty">选择订单后自动分配车厢</span>';
 
     var html = '';
-    if (e.valid || e.km) {
-      html += '<div class="line"><span>行程里程</span><b>' + e.km + ' km</b></div>';
-      html += '<div class="line"><span>单趟运力</span><b>' + e.capacity + ' 单位</b></div>';
-      html += '<div class="line"><span>供需匹配</span><b>产地 ' + e.supply + ' / 需求 ' + e.demand + ' · ×' + e.fit.toFixed(2) + '</b></div>';
-      html += '<div class="line"><span>货流方向</span><b class="' + (e.forward ? 'pos' : 'neg') + '">' + (e.forward ? '✓ 顺向（产地在前）' : '↩ 逆向 / 单侧，收益打折') + '</b></div>';
-      html += '<div class="line"><span>预计单程</span><b>' + e.duration + ' h</b></div>';
-      if (e.bonus > 1) html += '<div class="line"><span>基地加成</span><b class="pos">' + st.base.title + ' ×' + e.bonus.toFixed(2) + '</b></div>';
-      html += '<div class="line"><span>单趟 收 / 支</span><b>' + e.revenue + ' / ' + e.cost + '</b></div>';
-      html += '<div class="line profit"><span>月净利 ×' + d.freq + ' 班</span><b class="' + (e.monthlyProfit >= 0 ? 'pos' : 'neg') + '">' + fmt(e.monthlyProfit) + '</b></div>';
-      html += '<div class="dim">开行启动费 ' + G.LAUNCH_FEE + ' · 站点区间容量 ' + st.capacity + '/区间/月</div>';
-    } else {
-      html = '<div class="dim">选择站点后可预览该行程的收益结构</div>';
-    }
-    if (!e.valid && e.reason) html += '<div class="neg" style="margin-top:5px">✕ ' + esc(e.reason) + '</div>';
+    if (e.stops.length) {
+      html += '<div class="line"><span>行程</span><b>' + e.stops.length + ' 站 / ' + e.km + ' km</b></div>';
+      html += '<div class="line"><span>装载</span><b>' + e.units + ' / ' + e.cars + ' 节</b></div>';
+      html += '<div class="line"><span>区间容量</span><b class="' + (e.capOk ? 'pos' : 'neg') + '">' + (e.capOk ? '可用' : '已满') + '</b></div>';
+      html += '<div class="line"><span>预计走行</span><b>' + e.etaMonth + ' 月 · ' + e.duration + ' h</b></div>';
+      html += '<div class="line"><span>交付收入 / 发车成本</span><b>' + num(e.revenue) + ' / ' + num(e.cost) + '</b></div>';
+      html += '<div class="line profit"><span>预计净收益</span><b class="' + (e.profit >= 0 ? 'pos' : 'neg') + '">' + fmt(e.profit) + '</b></div>';
+    } else html = '<div class="dim">接单后在此预览装载与收益</div>';
+    if (e.stops.length && !e.valid && e.reason) html += '<div class="neg" style="margin-top:5px">✕ ' + esc(e.reason) + '</div>';
     el('estimate').innerHTML = html;
     el('launch-btn').disabled = !e.valid;
-    el('launch-btn').textContent = '开行班列（' + G.LAUNCH_FEE + '）';
+    el('launch-btn').textContent = '确认发车' + (e.valid ? '（成本 ' + num(e.cost) + '）' : '');
 
-    el('fleet-count').textContent = st.fleet.length + ' 列 · 已分配 ' + G.allocatedCars() + '/' + st.cars + ' 节';
-    el('fleet').innerHTML = st.fleet.length ? st.fleet.map(function (r) {
-      return '<div class="fleet-item' + (st.selectedRoute === r.id ? ' sel' : '') + '" data-sel="' + r.id + '" title="点击高亮全程线路"><div class="name">' + esc(r.id + ' ' + r.name) +
-        '<span class="sub">' + N.cargo[r.cargo].name + ' · ' + r.cars + '节 × ' + r.freq + '班 · ' + r.km + 'km</span></div>' +
-        '<span class="' + (r.profit >= 0 ? 'pos' : 'neg') + '">' + fmt(r.profit) + '</span>' +
-        '<button class="del" data-del="' + r.id + '" title="停运并释放编组">×</button></div>';
-    }).join('') : '<span class="empty">尚未开行班列</span>';
+    el('fleet-count').textContent = st.trips.length + ' 在途 / ' + st.fleet.length + ' 列';
+    el('fleet').innerHTML = st.trips.length ? st.trips.map(function (t) {
+      var loco = G.fleetById(t.trainId);
+      return '<div class="fleet-item"><div class="name">' + esc(loco ? loco.name : t.id) +
+        '<span class="sub">' + t.stops.length + ' 站 · ' + t.km + ' km · ETA ' + t.etaMonth + ' 月</span></div>' +
+        '<button class="del" data-cancel="' + t.id + '" title="取消并丢弃货物">×</button></div>';
+    }).join('') : '<span class="empty">暂无在途列车</span>';
   }
 
   function renderShop(st) {
     var list = G.byDirection(G.cityCandidates(), 2);
     el('city-shop').innerHTML = list.length ? list.map(function (c) {
-      var goods = (N.cargo[c.produce] ? N.cargo[c.produce].short : '—') + '→' + (N.cargo[c.demand] ? N.cargo[c.demand].short : '—');
+      var cargo = N.cargo[c.produce];
       return '<div class="shop-item"><div class="name">' + esc(c.name) +
-        '<span class="sub">' + esc(c.dir) + ' · 距 ' + esc(c.from) + ' ' + c.km + ' km · 产/需 ' + goods + '</span></div>' +
+        '<span class="sub">' + esc(c.dir) + ' · 距 ' + esc(c.from) + ' ' + c.km + ' km · 产 ' +
+        (cargo ? cargo.short : '—') + ' ' + c.stock + '</span></div>' +
         '<button class="buy" data-city="' + c.id + '"' + (st.cash >= c.price ? '' : ' disabled') + '>' +
         num(c.price) + '</button></div>';
     }).join('') : '<span class="empty">周边已全部解锁，继续向远处扩张</span>';
@@ -98,7 +109,7 @@
     el('train-shop').innerHTML = N.trains.map(function (t, i) {
       var cur = i === ti, old = i < ti, can = i > ti && st.cash >= t.price;
       return '<div class="shop-item' + (cur ? ' owned' : '') + '"><div class="name">' + esc(t.name) +
-        '<span class="sub">速度 ×' + t.speed + ' · 最大编组 ' + t.haul + ' 节' + (t.electricOnly ? ' · 需 12 个已解锁站点' : '') + '</span></div>' +
+        '<span class="sub">' + t.haul + ' 节 / 列 · 速度 ×' + t.speed + (t.electricOnly ? ' · 需 12 个已解锁站点' : '') + '</span></div>' +
         '<button class="buy" data-train="' + t.id + '"' + (cur || old || !can ? ' disabled' : '') + '>' +
         (cur ? '使用中' : (old ? '已淘汰' : num(t.price))) + '</button></div>';
     }).join('');
@@ -123,59 +134,95 @@
   }
 
   function renderTimeline(st) {
-    el('timeline-rows').innerHTML = st.fleet.length ? st.fleet.map(function (r, i) {
-      var pct = Math.min(100, r.freq / st.capacity * 100);
-      return '<div class="tr' + (st.selectedRoute === r.id ? ' sel' : '') + '" data-sel="' + r.id + '" data-phase="' + r.phase + '" data-speed="' + G.train(st.train).speed + '" data-i="' + i + '" title="点击高亮全程线路">' +
-        '<div class="lbl">' + esc(r.id + ' ' + r.name) + ' ×' + r.freq + ' · ' + r.cars + '节</div>' +
-        '<div class="bar"><div class="fill" style="width:' + pct + '%"></div><div class="tick" style="left:0%"></div></div>' +
-        '<div class="val">0%</div></div>';
-    }).join('') : '<span class="empty">在营班列为空，开行后此处显示循环运行图</span>';
-    var sel = st.fleet.filter(function (r) { return r.id === st.selectedRoute; })[0];
-    el('timetable-hint').textContent = sel
-      ? '已高亮 ' + sel.id + ' ' + sel.name + ' · 点击地图空白处取消'
-      : '容量条 = 站点区间班次占用 · 光标 = 循环位置 · 点车次高亮全程线路';
+    el('timeline-rows').innerHTML = st.trips.length ? st.trips.map(function (t) {
+      var loco = G.fleetById(t.trainId), pct = Math.round(t.progress * 100);
+      return '<div class="tr" data-trip="' + t.id + '"><div class="lbl">' +
+        esc((loco ? loco.name : t.id) + ' · ' + t.stops.length + ' 站 / ETA ' + t.etaMonth + ' 月') + '</div>' +
+        '<div class="bar"><div class="fill" style="width:' + pct + '%"></div><div class="tick" style="left:' + pct + '%"></div></div>' +
+        '<div class="val">' + pct + '%</div></div>';
+    }).join('') : '<span class="empty">暂无在途列车 · 接单派车后显示进度与 ETA</span>';
   }
 
   function updateTicks() {
-    var t = performance.now() / 1000;
+    var st = G.state;
+    if (!st) return;
     el('zoom-label').textContent = 'Z' + global.GameMap.zoom().toFixed(1);
     var rows = document.querySelectorAll('#timeline-rows .tr');
-    for (var i = 0; i < rows.length; i++) {
-      var row = rows[i];
-      var phase = (parseFloat(row.getAttribute('data-phase')) + t * 0.035 * parseFloat(row.getAttribute('data-speed')) + parseInt(row.getAttribute('data-i'), 10) * 0.11) % 1;
-      row.querySelector('.tick').style.left = (phase * 100) + '%';
-      row.querySelector('.val').textContent = Math.round(phase * 100) + '%';
-    }
+    st.trips.forEach(function (t) {
+      for (var j = 0; j < rows.length; j++) {
+        if (rows[j].getAttribute('data-trip') !== t.id) continue;
+        var pct = Math.round(t.progress * 100) + '%';
+        rows[j].querySelector('.tick').style.left = pct;
+        rows[j].querySelector('.fill').style.width = pct;
+        rows[j].querySelector('.val').textContent = pct;
+      }
+    });
   }
+
+  function showStationCard(id) {
+    var st = G.state, s = G.station(id), card = el('station-card');
+    if (!st || !s) return;
+    var cargo = N.cargo[s.produce];
+    var html = '<div class="sc-head">' + esc(s.name) + '<span class="dim">TIER ' + s.tier + '</span>' +
+      '<button id="sc-close" title="关闭">×</button></div>';
+    html += '<div class="sc-row">产出 <b>' + (cargo ? esc(cargo.name) : '无') + '</b> · 库存 ' +
+      s.stock + '/' + s.stockCap + ' · 每月 +' + s.rate + '</div>';
+    html += '<div class="sc-label">需求条目</div>';
+    html += s.demands.length ? s.demands.map(function (d) {
+      var c = N.cargo[d.cargo];
+      return '<div class="sc-row"><span class="oi-dot" style="background:' + c.color + '"></span>' +
+        esc(c.name) + ' ×' + d.qty + ' · 截止 M' + d.due + ' · ' + num(d.reward) + '</div>';
+    }).join('') : '<div class="dim">暂无需求</div>';
+    html += '<div class="sc-actions"><button class="mini" data-sc-order="' +
+      (s.demands[0] ? s.demands[0].id : '') + '"' + (s.demands.length ? '' : ' disabled') + '>接该站需求</button>' +
+      '<button class="mini" data-sc-source="' + esc(id) + '"' + (cargo && s.stock ? '' : ' disabled') + '>从该站装货</button></div>';
+    card.innerHTML = html;
+    card.classList.remove('hidden');
+    el('sc-close').onclick = hideStationCard;
+    card.onclick = function (ev) {
+      var o = ev.target.closest('[data-sc-order]');
+      if (o && o.getAttribute('data-sc-order')) { G.acceptOrder(o.getAttribute('data-sc-order')); hideStationCard(); return; }
+      var src = ev.target.closest('[data-sc-source]');
+      if (!src) return;
+      var target = G.allDemands().filter(function (d) { return d.cargo === s.produce; })[0];
+      if (target) { G.acceptOrder(target.id); hideStationCard(); }
+      else toast('当前没有需要 ' + (cargo ? cargo.name : '该货') + ' 的订单', true);
+    };
+  }
+  function hideStationCard() { el('station-card').classList.add('hidden'); }
 
   function renderAll(st) {
     if (!st) return;
-    renderStats(st); renderDraft(st); renderShop(st); renderLedger(st); renderTimeline(st);
+    renderStats(st); renderDemandBoard(st); renderDispatch(st);
+    renderShop(st); renderLedger(st); renderTimeline(st);
   }
 
   function bind() {
-    el('route-undo').onclick = function () { G.undoStop(); };
-    el('route-clear').onclick = function () { G.clearDraft(); };
-    el('launch-btn').onclick = function () { G.launch(); };
+    el('demand-board').onclick = function (e) {
+      var b = e.target.closest('[data-order]');
+      if (b) G.acceptOrder(b.getAttribute('data-order'));
+    };
+    el('draft-orders').onclick = function (e) {
+      var b = e.target.closest('[data-drop]');
+      if (b) G.removeOrder(b.getAttribute('data-drop'));
+    };
+    el('train-choice').onclick = function (e) {
+      var b = e.target.closest('[data-loco]');
+      if (b) G.setDraftTrain(b.getAttribute('data-loco'));
+    };
+    el('launch-btn').onclick = function () { G.dispatch(); };
     el('advance').onclick = function () { G.advance(); };
     el('reset').onclick = function () {
       if (autoTimer) { clearInterval(autoTimer); autoTimer = null; el('auto').textContent = '自动运行'; }
-      G.reset(); toast('已重置到第 1 月');
+      G.reset(); hideStationCard(); toast('已重置到第 1 月');
     };
     el('auto').onclick = function () {
       if (autoTimer) { clearInterval(autoTimer); autoTimer = null; el('auto').textContent = '自动运行'; }
       else { autoTimer = setInterval(function () { G.advance(); }, 1600); el('auto').textContent = '停止自动'; }
     };
-    el('cargo-seg').onclick = function (e) {
-      var b = e.target.closest('[data-cargo]'); if (b) G.setCargo(b.getAttribute('data-cargo'));
-    };
-    el('cars-range').oninput = function () { G.setCars(parseInt(this.value, 10)); };
-    el('freq-range').oninput = function () { G.setFreq(parseInt(this.value, 10)); };
     el('fleet').onclick = function (e) {
-      var b = e.target.closest('[data-del]');
-      if (b) { G.removeRoute(b.getAttribute('data-del')); return; }
-      var row = e.target.closest('[data-sel]');
-      if (row) G.selectRoute(row.getAttribute('data-sel'));
+      var b = e.target.closest('[data-cancel]');
+      if (b) G.cancelTrip(b.getAttribute('data-cancel'));
     };
     el('city-shop').onclick = function (e) {
       var b = e.target.closest('[data-city]'); if (b) G.buyCity(b.getAttribute('data-city'));
@@ -186,13 +233,17 @@
     el('facility-shop').onclick = function (e) {
       var b = e.target.closest('[data-facility]'); if (b) G.buyFacility(b.getAttribute('data-facility'));
     };
-    el('timeline-rows').onclick = function (e) {
-      var row = e.target.closest('[data-sel]');
-      if (row) G.selectRoute(row.getAttribute('data-sel'));
-    };
     el('zoom-in').onclick = function () { global.GameMap.zoomBy(1.25); };
     el('zoom-out').onclick = function () { global.GameMap.zoomBy(1 / 1.25); };
     el('zoom-reset').onclick = function () { global.GameMap.resetView(); };
+    el('filter-cargo').innerHTML = '<option value="">全货种</option>' + Object.keys(N.cargo).map(function (k) {
+      return '<option value="' + k + '">' + esc(N.cargo[k].name) + '</option>';
+    }).join('');
+    function applyFilter() {
+      if (global.GameMap.setFilter) global.GameMap.setFilter(el('filter-mode').value, el('filter-cargo').value);
+    }
+    el('filter-mode').onchange = applyFilter;
+    el('filter-cargo').onchange = applyFilter;
   }
 
   function init() {
@@ -202,6 +253,6 @@
     setInterval(updateTicks, 90);
   }
 
-  global.UI = { init: init, toast: toast };
+  global.UI = { init: init, toast: toast, showStationCard: showStationCard, hideStationCard: hideStationCard };
   init();
 })(window);
