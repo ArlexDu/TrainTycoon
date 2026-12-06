@@ -102,12 +102,19 @@
       </div>
 
       <div class="panel" data-panel="upgrade" data-stage="4">
-        <div class="panel-head" tabindex="0" role="button" aria-expanded="true"><span>04 / 财富与升级</span><span class="panel-tag">UPGRADE</span></div>
+        <div class="panel-head" tabindex="0" role="button" aria-expanded="true"><span>04 / 车辆</span><span class="panel-tag">FLEET</span></div>
         <div class="panel-body">
-          <div class="field-label">车辆换代</div>
-          <div class="shop" id="train-shop"></div>
-          <div class="field-label spaced">车队与设施</div>
-          <div class="shop" id="facility-shop"></div>
+          <div class="tabs" data-tabs="fleet">
+            <button class="tab on" data-tab="owned">已有车辆</button>
+            <button class="tab" data-tab="buy">购买车辆</button>
+          </div>
+          <div class="shop" id="owned-fleet-list"></div>
+          <div class="hidden" id="buy-fleet-panel">
+            <div class="field-label">车队与设施</div>
+            <div class="shop" id="facility-shop"></div>
+            <button class="mini fleet-toggle" id="upgrade-toggle">车型换代 ⌄</button>
+            <div class="shop hidden" id="train-shop"></div>
+          </div>
         </div>
       </div>
 

@@ -85,6 +85,7 @@
       targetSel:sel || b.targetSel, actionId:b.actionId, actionText:b.actionText, tone:b.tone };
   }
   function pulse(sel) {
+    revealTarget(sel);
     var node = document.querySelector(sel);
     if (!node) return;
     if (node.scrollIntoView) node.scrollIntoView({ block:'nearest' });
@@ -129,6 +130,32 @@
     p.classList.toggle('collapsed', !open);
     if (body) body.classList.toggle('hidden', !open);
     if (head) head.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+  // 站点 / 车辆两组 tab 共用切换协议
+  function switchTab(group, which) {
+    var box = document.querySelector('.tabs[data-tabs="' + group + '"]');
+    if (!box) return;
+    Array.prototype.forEach.call(box.querySelectorAll('.tab'), function (t) {
+      t.classList.toggle('on', t.getAttribute('data-tab') === which);
+    });
+    if (group === 'stations') {
+      el('owned-stations-list').classList.toggle('hidden', which !== 'owned');
+      el('city-shop').classList.toggle('hidden', which !== 'buy');
+    } else {
+      el('owned-fleet-list').classList.toggle('hidden', which !== 'owned');
+      el('buy-fleet-panel').classList.toggle('hidden', which !== 'buy');
+    }
+  }
+  // 主任务条与空态引导指向隐藏 tab 时，先把它切出来
+  function revealTarget(sel) {
+    var node = document.querySelector(sel);
+    if (!node) return;
+    var panel = node.closest ? node.closest('.panel') : null;
+    if (panel) setPanelOpen(panel.getAttribute('data-panel'), true);
+    var buy = el('buy-fleet-panel');
+    if (buy && buy.contains(node)) switchTab('fleet', 'buy');
+    var shop = el('city-shop');
+    if (shop && shop.contains(node)) switchTab('stations', 'buy');
   }
   function syncPanels(task) {
     var main, second;
@@ -279,6 +306,19 @@
     }).join('');
   }
 
+  // 已有车辆列表：开局为空时引导去购买 tab
+  function renderFleetOwned(st) {
+    var tr = G.train(st.train);
+    el('owned-fleet-list').innerHTML = st.fleet.length ? st.fleet.map(function (t) {
+      var trip = st.trips.filter(function (x) { return x.trainId === t.id; })[0];
+      return '<div class="shop-item' + (trip ? ' owned' : '') + '" data-follow="' + (trip ? trip.id : '') + '">' +
+        trainIcon(st.train) + '<div class="name">' + esc(t.name) +
+        '<span class="sub">' + tr.haul + ' 节 · 速度 ×' + tr.speed + ' · ' +
+        (trip ? '在途 · ETA ' + trip.etaMonth + ' 月' : '空闲') + '</span></div>' +
+        '<span class="dim">' + (trip ? '在途' : '可派车') + '</span></div>';
+    }).join('') : '<span class="focus-guide" data-buy-tab="1">还没有列车 · 去购买 ↑</span>';
+  }
+
   function renderShop(st) {
     var list = G.cityCandidates(); // 已按方位收敛且配对城优先，不再二次排序
     el('city-shop').innerHTML = list.length ? list.map(function (c) {
@@ -297,7 +337,7 @@
       return '<div class="shop-item' + (cur ? ' owned' : '') + '">' + trainIcon(t.id) + '<div class="name">' + esc(t.name) +
         '<span class="sub">' + t.haul + ' 节 / 列 · 速度 ×' + t.speed + (t.electricOnly ? ' · 需 12 个已解锁站点' : '') + '</span></div>' +
         '<button class="buy" data-train="' + t.id + '"' + (cur || old || !can ? ' disabled' : '') + '>' +
-        (cur ? '使用中' : (old ? '已淘汰' : num(t.price))) + '</button></div>';
+        (cur ? (st.fleet.length ? '当前等级' : '待购车') : (old ? '已淘汰' : num(t.price))) + '</button></div>';
     }).join('');
 
     el('facility-shop').innerHTML = G.facilityList().map(function (f) {
@@ -394,7 +434,7 @@
       tempLedger = true;
     }
     renderStats(st); renderDemandBoard(st); renderDispatch(st, e);
-    renderOwnedStations(st); renderShop(st); renderLedger(st); renderTimeline(st);
+    renderOwnedStations(st); renderFleetOwned(st); renderShop(st); renderLedger(st); renderTimeline(st);
     renderFocus(st, task); syncPanels(task);
     if (lastCash !== null && st.cash !== lastCash) cashFloat(st.cash - lastCash);
     lastMonth = st.month; lastCash = st.cash; lastStage = task.stage;
@@ -470,14 +510,24 @@
       global.GameMap.focusStation(id);
       toast('已定位到 ' + G.station(id).name + ' · 看地图上的橙色虚线框');
     };
-    document.querySelector('.tabs').onclick = function (e) {
-      var b = e.target.closest('[data-tab]'); if (!b) return;
-      var which = b.getAttribute('data-tab');
-      Array.prototype.forEach.call(document.querySelectorAll('.tabs .tab'), function (t) {
-        t.classList.toggle('on', t.getAttribute('data-tab') === which);
-      });
-      el('owned-stations-list').classList.toggle('hidden', which !== 'owned');
-      el('city-shop').classList.toggle('hidden', which !== 'buy');
+    Array.prototype.forEach.call(document.querySelectorAll('.tabs'), function (box) {
+      box.onclick = function (e) {
+        var b = e.target.closest('[data-tab]'); if (!b) return;
+        switchTab(box.getAttribute('data-tabs'), b.getAttribute('data-tab'));
+      };
+    });
+    el('upgrade-toggle').onclick = function () {
+      var s = el('train-shop');
+      s.classList.toggle('hidden');
+      el('upgrade-toggle').textContent = '车型换代 ' + (s.classList.contains('hidden') ? '⌄' : '⌃');
+    };
+    el('owned-fleet-list').onclick = function (e) {
+      var buy = e.target.closest('[data-buy-tab]');
+      if (buy) { switchTab('fleet', 'buy'); pulse('#facility-shop'); return; }
+      var f = e.target.closest('[data-follow]');
+      if (f && f.getAttribute('data-follow') && global.GameMap.followTrip) {
+        global.GameMap.followTrip(f.getAttribute('data-follow'));
+      }
     };
     el('owned-stations-list').onclick = function (e) {
       var b = e.target.closest('[data-station-id]'); if (!b) return;
@@ -516,11 +566,7 @@
     document.addEventListener('click', function (e) {
       var b = e.target.closest('[data-focus-target]');
       if (!b) return;
-      var sel = b.getAttribute('data-focus-target');
-      var node = document.querySelector(sel);
-      var panel = node && node.closest ? node.closest('.panel') : null;
-      if (panel) setPanelOpen(panel.getAttribute('data-panel'), true);
-      pulse(sel);
+      pulse(b.getAttribute('data-focus-target'));
     });
     // 快捷键
     document.addEventListener('keydown', function (e) {
