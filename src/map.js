@@ -269,7 +269,7 @@
       syncCityCandidates(st);
       syncOwnedStations(st);
       syncGameLines(st);
-      stations(st); trains(st, now); followNow(st, now); tripEnds(st);
+      stations(st); trains(st, now); followNow(st, now);
     } else { trainPos = []; }
   }
   // 静止时维持列车动画；相机变化的帧交给 map 'render' 事件立即重绘
@@ -393,6 +393,7 @@
   }
   function pathFor(stops, routeId) {
     if (routeId in routeGeomCache) return routeGeomCache[routeId];
+    if (!netFeatures) return null; // 线网未就绪时不缓存失败结果
     var coords = [];
     for (var i = 0; i < stops.length - 1; i++) {
       var seg = railPath(G.station(stops[i]), G.station(stops[i + 1]));
@@ -430,30 +431,22 @@
     cityCand = {};
     G.cityCandidates().forEach(function (c) { cityCand[c.id] = c; });
   }
-  // 直接给地图已有的线网要素着色，不再叠加任何自绘高亮图层
-  // 只有选中/跟随某趟车时，才高亮它的行程线路
+  // 发车时 pathFor() 已为这趟车定下唯一一条线路（stops[0] 起点 → stops[last] 终点）。
+  // 选中列车时直接绘制这一条；positionOn() 用同一份几何，列车与亮线完全重合。
   function syncGameLines(st) {
-    if (!netFeatures || !nodeFeatures || !map.getSource('national-network')) return;
+    var src = map.getSource('selected-rail-geo');
+    if (!src) return;
     var trip = followTripId ? st.trips.filter(function (t) { return t.id === followTripId; })[0] : null;
     var sig = trip ? trip.id + ':' + trip.stops.join(',') : '';
     if (sig === gameLinesSig) return;
     gameLinesSig = sig;
-    var kind = {};
-    if (trip) {
-      for (var i = 0; i < trip.stops.length - 1; i++) {
-        railFeatureIds(G.station(trip.stops[i]), G.station(trip.stops[i + 1]))
-          .forEach(function (id) { kind[id] = 'selected'; });
-      }
-    }
-    var ids = {};
-    Object.keys(kind).forEach(function (id) { ids[id] = 1; });
-    Object.keys(featureKind).forEach(function (id) { ids[id] = 1; });
-    Object.keys(ids).forEach(function (id) {
-      var next = kind[id] || null;
-      if ((featureKind[id] || null) === next) return;
-      map.setFeatureState({ source:'national-network', id:+id }, { kind:next });
-      if (next) featureKind[id] = next; else delete featureKind[id];
+    if (!trip) { src.setData(collection([])); return; }
+    var pts = pathFor(trip.stops, trip.id) || trip.stops.map(function (id) {
+      var s = G.station(id); return [s.lon, s.lat];
     });
+    src.setData(collection(pts.length > 1 ? [
+      { type:'Feature', geometry:{ type:'LineString', coordinates:pts }, properties:{} }
+    ] : []));
   }
   // 镜头：选基地以基地为中心 Z8；选需求只跳到该需求站点（不进入线路演示）
   function focusStation(id, zoom) {
@@ -499,10 +492,19 @@
   }
   function loadNational() {
     map.addSource('national-network', { type:'geojson', data:collection([]), maxzoom:9, promoteId:'id' });
-    // 线网 source 就绪后重算一次选中线路，避免 feature-state 落在未加载的 source 上
+    // 线网数据就绪后重算一次选中线路（发车可能早于 network.json 加载）
     map.on('sourcedata', function (e) {
       if (e.sourceId === 'national-network' && e.isSourceLoaded) gameLinesSig = '';
     });
+    map.addSource('selected-rail-geo', { type:'geojson', data:collection([]) });
+    map.addLayer({ id:'selected-rail-glow', type:'line', source:'selected-rail-geo',
+      layout:{ 'line-cap':'round','line-join':'round' },
+      paint:{ 'line-color':'#f2e6c9','line-opacity':0.28,
+        'line-width':['interpolate',['linear'],['zoom'],5,6,14,12] } });
+    map.addLayer({ id:'selected-rail-line', type:'line', source:'selected-rail-geo',
+      layout:{ 'line-cap':'round','line-join':'round' },
+      paint:{ 'line-color':'#f2e6c9','line-opacity':0.95,
+        'line-width':['interpolate',['linear'],['zoom'],5,2,14,3.6] } });
     map.addLayer({ id:'national-network', type:'line', source:'national-network', maxzoom:14,
       layout:{ 'line-cap':'round','line-join':'round' },
       paint:{
