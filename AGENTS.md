@@ -46,6 +46,33 @@
 - 渲染层只读状态，`Game.emit()` 触发被动刷新；保持确定性（不用 `Math.random`）。
 - 地图信息沿用分级显示（LOD）与网格标签避让，不得全量铺文字导致页面混乱。
 
+## 预览方式（硬约定）
+
+- 本项目预览**一律使用本机 Chrome** 打开 `http://127.0.0.1:5199/`（或带 `?base=&z=&lng=&lat=` 的调试地址），**不使用 IDE 内置浏览器 / `preview_url`**。
+- 打开前先确认静态服务可达；若 `http://127.0.0.1:5199/` 不可达，用 `node serve.mjs`（端口 5199）拉起。
+- Windows 下用 `Start-Process "C:\Program Files\Google\Chrome\Application\chrome.exe" "http://127.0.0.1:5199/..."` 打开，不要用 `--headless` 作为给玩家看的预览（headless 仅用于自测截图）。
+- 这条约定对所有 Agent 生效；`CODEBUDDY.md` 与各 `.codebuddy/agents/*.md` 的「必读」已指向本文件，无需在各 agent 里重复。
+
+## 调试通道（chrome-devtools MCP，自动调用）
+
+`chrome-devtools` MCP server 已配在本机用户级 `~/.codebuddy/mcp.json`（`npx -y chrome-devtools-mcp@latest --no-usage-statistics --no-performance-crux`，`cwd=${workspaceFolder}`）。**只用于开发调试会话**：不进项目依赖、不改产品代码、不随仓库提交；连接状态以 IDE「我的 MCP」为准。
+
+验证改动时**按场景自动调用，不再手写 `.tmp-probe*.html` 或临时 Chrome profile 探针**：
+
+| 场景 | 优先调用 |
+|---|---|
+| 改完页面/脚本的常规回归 | `list_console_messages` + `list_network_requests`（MapLibre 表达式校验、glyph/瓦片 404、`data/national/*.json`、`ipwho.is`），必要时 `get_console_message` / `get_network_request` |
+| 断言 UI 与游戏状态 | `take_snapshot` 拿 uid；`evaluate_script` 读 `Game.state`、`GameMap.followingTrip`、canvas 像素（返回值须可 JSON 序列化） |
+| 交互链路（教程、两组 tab、买城买车、发车、跟随、空格/Esc、hover 浮层） | `click` / `hover` / `fill_form` / `press_key` / `wait_for`，配 `take_snapshot` |
+| 帧级问题（站名/overlay 粘滞、列车动画、缩放跟随） | `performance_start_trace` / `performance_stop_trace` / `performance_analyze_insight`、`emulate.cpuThrottlingRate`、`screencast_start` |
+| 外部依赖不稳 | `mock_network` 固定 OpenFreeMap 瓦片/glyph 或 IP 定位结果，验证后 `remove_network_mock` |
+| 长跑 30 月 / 定时器堆积 / 内存 | `take_heapsnapshot` 系列（需 `--memoryDebugging=true`） |
+| 目视与交付截图 | `take_screenshot`（结构断言优先 `take_snapshot`） |
+
+- Node 冒烟与 `read_lints` 仍是第一道检查，MCP 负责**真实 Chrome** 里的浏览器侧验证，不替代前者。
+- MCP 未连接或工具不可用时，退回既有 headless 自测方式，并在结论里说明。
+- 玩家预览仍按「预览方式（硬约定）」用本机 Chrome 打开 `http://127.0.0.1:5199/`；调试用独立实例，避免抢同一个 Chrome profile。
+
 ## 权威文档
 
 - 项目上下文与实现规则：`openspec/project.md`
