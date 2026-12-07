@@ -55,7 +55,12 @@
 
 ## 调试通道（chrome-devtools MCP，自动调用）
 
-`chrome-devtools` MCP server 已配在本机用户级 `~/.codebuddy/mcp.json`（`npx -y chrome-devtools-mcp@latest --no-usage-statistics --no-performance-crux`，`cwd=${workspaceFolder}`）。**只用于开发调试会话**：不进项目依赖、不改产品代码、不随仓库提交；连接状态以 IDE「我的 MCP」为准。
+**项目级配置源**：`.codebuddy/mcp.json`（随仓库提交）定义 `chrome-devtools` server；`scripts/setup-mcp.mjs` 把它幂等合并到 IDE 实际读取的用户级 `~/.codebuddy/mcp.json`（Windows `%USERPROFILE%\.codebuddy\mcp.json`）。CodeBuddy 官方文档明确用户级配置不随仓库提交、也没有项目级随仓库提交的 MCP 配置，因此用「仓库内配置源 + 一键合并」保证团队 clone 后可用。
+
+- clone 后执行 `node scripts/setup-mcp.mjs`（`--check` 只检查不写）；脚本只更新同名 server、保留其它配置（如 `game-builder`），写入前自动备份为 `.bak.<时间戳>`。
+- 配置内容：`type: stdio`、`command: npx`、`args: ["-y","chrome-devtools-mcp@latest","--no-usage-statistics","--no-performance-crux"]`、`cwd: ${workspaceFolder}`；Node 需 `^20.19.0 || ^22.12.0 || >=23`。
+- 完成后到 IDE「我的 MCP」确认连接状态，必要时点「连接」或重载会话；包由 `npx` 按需从 npm 拉取，缓存在本机，不进仓库。
+- **只用于开发调试会话**：不进项目依赖、不改产品代码；连接状态以 IDE「我的 MCP」为准。
 
 验证改动时**按场景自动调用，不再手写 `.tmp-probe*.html` 或临时 Chrome profile 探针**：
 
