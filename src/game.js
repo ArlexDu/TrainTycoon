@@ -7,11 +7,8 @@
   var state = null;
   var uid = 0, demandUid = 0;
 
-  // 站点解锁：以「距已解锁站点的距离」为唯一成长门槛，实体是全国 GTFS 真实小站点
-  // 开局只有基地一座城，其余站点与列车都要购买（startup-state）
-  var START_RADIUS_KM = 120;   // 保留给候选圈计算
+  // 站点解锁沿用 GTFS 相邻停站和距离门槛，派车使用实际轨道里程。
   var UNLOCK_RANGE_KM = 150;   // 一次可解锁的最远距离（从任意已解锁站点算起）
-  var LINK_RADIUS_KM = 180;    // 已解锁站点之间可编排行程的连边半径
   var DIRS = ['东', '南', '西', '北'];
 
   function geoKm(a, b) {
@@ -25,8 +22,7 @@
     if (Math.abs(dx) >= Math.abs(dy)) return dx > 0 ? '东' : '西';
     return dy > 0 ? '北' : '南';
   }
-  // 近似里程，乘系数模拟铁路绕行；24km 为最短计费里程
-  function kmBetween(a, b) { return Math.max(24, geoKm(a, b)); }
+  function kmBetween(a, b) { return N.rail ? N.rail.distance(a.id, b.id) : Infinity; }
   function hash(s) {
     var h = 2166136261;
     for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
@@ -52,17 +48,9 @@
     return N.bases[0];
   }
 
-  function distanceToUnlocked(id, cities) {
-    var a = station(id), best = Infinity, from = null;
-    cities.forEach(function (cid) {
-      var s = station(cid); if (!s) return;
-      var d = geoKm(a, s);
-      if (d < best) { best = d; from = cid; }
-    });
-    return { km:best, from:from };
-  }
   function homeStation(b) {
     if (!N.real.length) return null;
+    if (b.stationId && N.realById[b.stationId]) return N.realById[b.stationId];
     var exact = N.real.filter(function (s) { return s.name === b.name; })[0];
     if (exact) return exact;
     var center = b.lon !== undefined ? { lon:b.lon, lat:b.lat } : station(b.id);
@@ -100,6 +88,13 @@
     return { cargo:ids[hash('cand:' + s.id) % ids.length],
       qty:2 + hash('candQty:' + s.id) % 4 };
   }
+  function canExpand(from, to, cityCount) {
+    return N.rail && N.rail.connected(from.id, to.id) &&
+      (cityCount >= 40 || !isHubStation(to)) && geoKm(from, to) <= UNLOCK_RANGE_KM;
+  }
+  function canStart(s) {
+    return s.neighbors.some(function (i) { return canExpand(s, N.real[i], 1); });
+  }
   // 可购买站点必须是与某个已解锁站点在同一车次线路上相邻的站点
   function cityCandidates() {
     var out = [], unlocked = {}, adjacentFrom = {};
@@ -109,15 +104,13 @@
       if (!s || !s.neighbors) return;
       s.neighbors.forEach(function (j) {
         var k = 'g' + j;
-        if (!unlocked[k] && !adjacentFrom[k]) adjacentFrom[k] = id;
+        if (!unlocked[k] && !adjacentFrom[k] && canExpand(s, N.real[j], state.cities.length)) adjacentFrom[k] = id;
       });
     });
     Object.keys(adjacentFrom).forEach(function (key) {
       var s = station(key);
       if (!s || unlocked[key]) return;
-      if (isHubStation(s) && state.cities.length < 40) return;
       var from = station(adjacentFrom[key]), km = geoKm(from, s);
-      if (km > UNLOCK_RANGE_KM) return;
       out.push({ id:s.id, name:s.name, km:Math.round(km), from:from.name,
         dir:direction(from, s), price:cityPrice(km), tier:s.tier,
         produce:s.produce, stock:s.stock, stockCap:s.stockCap, rate:s.rate,
@@ -149,63 +142,16 @@
     return out;
   }
 
-  // 已解锁站点构成的无向图：半径内互连，孤立站点兜底连最近的一个
-  function graph() {
-    var adj = {};
-    state.cities.forEach(function (id) { adj[id] = []; });
-    function link(a, b) {
-      if (adj[a].indexOf(b) >= 0) return;
-      adj[a].push(b); adj[b].push(a);
-    }
-    for (var i = 0; i < state.cities.length; i++) {
-      for (var j = i + 1; j < state.cities.length; j++) {
-        if (geoKm(station(state.cities[i]), station(state.cities[j])) <= LINK_RADIUS_KM) {
-          link(state.cities[i], state.cities[j]);
-        }
-      }
-    }
-    state.cities.forEach(function (id) {
-      if (adj[id].length) return;
-      var best = null, bd = Infinity;
-      state.cities.forEach(function (o) {
-        if (o === id) return;
-        var d = geoKm(station(id), station(o));
-        if (d < bd) { bd = d; best = o; }
-      });
-      if (best) link(id, best);
-    });
-    return { adj: adj };
-  }
-  // Dijkstra：按里程找最短可达路径，自动补全中间站
+  // 未购站可通过，只有已购站能装卸。容量按实际途经的无向轨道区间计算。
+  function graph() { return N.rail; }
   function pathBetween(from, to) {
-    if (from === to) return [from];
-    var g = graph(), dist = {}, prev = {}, open = [from];
-    dist[from] = 0;
-    while (open.length) {
-      open.sort(function (a, b) { return (dist[a] || Infinity) - (dist[b] || Infinity); });
-      var cur = open.shift();
-      if (cur === to) break;
-      (g.adj[cur] || []).forEach(function (nx) {
-        var d = dist[cur] + kmBetween(station(cur), station(nx));
-        if (dist[nx] === undefined || d < dist[nx]) {
-          dist[nx] = d; prev[nx] = cur;
-          if (open.indexOf(nx) < 0) open.push(nx);
-        }
-      });
-    }
-    if (dist[to] === undefined) return null;
-    var path = [to];
-    while (path[0] !== from) path.unshift(prev[path[0]]);
-    return path;
+    if (from === to && station(from)) return [from];
+    var route = N.rail && N.rail.route([from, to]);
+    return route ? route.passed : null;
   }
-  function intervalKey(a, b) { return a < b ? a + '|' + b : b + '|' + a; }
   function intervalsOf(stops) {
-    var out = [];
-    for (var i = 0; i < stops.length - 1; i++) {
-      var k = intervalKey(stops[i], stops[i + 1]);
-      if (out.indexOf(k) < 0) out.push(k);
-    }
-    return out;
+    var route = N.rail && N.rail.route(stops);
+    return route ? route.intervals : [];
   }
   // 区间容量 = 同时在途列车占用的区间数
   function usedCapacity(key, excludeId) {
@@ -321,6 +267,7 @@
   }
   function removeOrder(id) {
     state.draft.orderIds = state.draft.orderIds.filter(function (x) { return x !== id; });
+    if (!state.draft.orderIds.length) state.draft.stops = [];
     if (state.selectedOrder === id) state.selectedOrder = null;
     emit();
   }
@@ -334,18 +281,31 @@
     emit();
   }
 
-  // 有该资源库存、离目的站最近的已解锁站点
+  function addVia(id) {
+    if (!state || !state.draft.orderIds.length || !N.realById[id]) return;
+    var via = state.draft.stops;
+    if (!N.rail || !N.rail.point(id)) { notify('该站缺少可用轨道', true); return; }
+    if (via[via.length - 1] === id) { notify('上一站已是' + station(id).name, true); return; }
+    via.push(id);
+    emit();
+  }
+  function removeVia(index) {
+    if (!state || index < 0 || index >= state.draft.stops.length) return;
+    state.draft.stops.splice(index, 1);
+    emit();
+  }
+  // 从有货且铁路可达的已购站中，选择沿轨道里程最近的货源。
   function sourceFor(cargo, destId) {
     var dest = station(destId), best = null, bd = Infinity;
     state.cities.forEach(function (id) {
       var s = station(id);
       if (s.produce !== cargo || s.stock <= 0 || id === destId) return;
-      var d = geoKm(s, dest);
+      var d = kmBetween(s, dest);
       if (d < bd) { bd = d; best = s; }
     });
     return best;
   }
-  // 出车计划：N 节车厢按订单分配给若干货种，站点序列由 Dijkstra 自动补全
+  // 出车计划：按订单配载，依次装货、通过指定站、卸货。
   function buildPlan() {
     var tr = train(state.train), out = {
       load:[], stops:[], km:0, cars:tr.haul, units:0, intervals:[],
@@ -357,12 +317,19 @@
     if (!orders.length) { out.reason = '先在需求板选择一条需求'; return out; }
     var loco = fleetById(state.draft.trainId);
     if (!loco || loco.status !== 'idle') { out.reason = '需要一列空闲列车'; return out; }
+    if (!N.rail) { out.reason = '铁路网尚未就绪，暂时无法发车'; return out; }
     // 背包分配：先给每条订单 1 节保证多货种混装，再把剩余车厢按截止月顺序补齐
-    var remaining = tr.haul, loads = [], stockLeft = {};
+    var remaining = tr.haul, loads = [], stockLeft = {}, unreachable = null;
     orders.forEach(function (d) {
       if (remaining <= 0) return;
       var from = sourceFor(d.cargo, d.city);
-      if (!from) return;
+      if (!from) {
+        if (state.cities.some(function (id) {
+          var s = station(id);
+          return s.produce === d.cargo && s.stock > 0 && id !== d.city;
+        })) unreachable = d.city;
+        return;
+      }
       var left = stockLeft[from.id] === undefined ? from.stock : stockLeft[from.id];
       if (left <= 0) return;
       stockLeft[from.id] = left - 1;
@@ -380,40 +347,43 @@
       }
       if (!added) break;
     }
+    if (unreachable) { out.reason = '没有通往' + station(unreachable).name + '的铁路路径'; return out; }
     if (!loads.length) { out.reason = '暂无对应资源的库存，先推进一月产出'; return out; }
-    var stops = [];
-    function appendPath(to) {
-      var from = stops.length ? stops[stops.length - 1] : to;
-      var path = stops.length ? pathBetween(from, to) : [to];
-      if (!path) return false;
-      path.slice(stops.length ? 1 : 0).forEach(function (id) { stops.push(id); });
-      return true;
+    var stops = [], drops = [];
+    function append(id) {
+      if (stops[stops.length - 1] !== id) stops.push(id);
     }
-    appendPath(loads[0].from);
-    var fromIds = [];
-    loads.forEach(function (l) { if (fromIds.indexOf(l.from) < 0) fromIds.push(l.from); });
-    fromIds.forEach(function (id) { if (stops.indexOf(id) < 0) appendPath(id); });
-    var drops = [];
-    loads.forEach(function (l) { if (drops.indexOf(l.city) < 0 && stops.indexOf(l.city) < 0) drops.push(l.city); });
+    loads.forEach(function (l) {
+      if (stops.indexOf(l.from) < 0) append(l.from);
+      if (drops.indexOf(l.city) < 0) drops.push(l.city);
+    });
+    state.draft.stops.forEach(append);
+    // 指定站保留点击顺序，只有剩余卸货站按铁路里程就近安排。
     while (drops.length) {
-      var cur = stops[stops.length - 1], best = null, bd = Infinity;
-      drops.forEach(function (id) {
-        var d = geoKm(station(cur), station(id));
-        if (d < bd) { bd = d; best = id; }
+      var cur = stops[stops.length - 1], best = 0, bd = Infinity;
+      drops.forEach(function (id, idx) {
+        var d = cur === id ? 0 : N.rail.distance(cur, id);
+        if (d < bd) { bd = d; best = idx; }
       });
-      if (!appendPath(best)) { drops.splice(drops.indexOf(best), 1); continue; }
-      drops.splice(drops.indexOf(best), 1);
+      append(drops.splice(best, 1)[0]);
     }
-    var usable = loads.filter(function (l) { return stops.indexOf(l.from) < stops.indexOf(l.city); });
-    if (!usable.length) { out.reason = '装卸顺序无法排列，换个订单组合'; return out; }
-    var km = 0;
-    for (var i = 0; i < stops.length - 1; i++) km += kmBetween(station(stops[i]), station(stops[i + 1]));
-    out.load = usable; out.stops = stops; out.km = Math.round(km);
-    out.units = usable.reduce(function (s, l) { return s + l.units; }, 0);
-    out.intervals = intervalsOf(stops);
+    for (var j = 1; j < stops.length; j++) {
+      if (!N.rail.connected(stops[j - 1], stops[j])) {
+        out.reason = station(stops[j - 1]).name + ' → ' + station(stops[j]).name + ' 无可用铁路路径';
+        return out;
+      }
+    }
+    var route = N.rail.route(stops);
+    if (!route) { out.reason = '线网不连通，无法发车'; return out; }
+    var km = route.km;
+    loads.forEach(function (l) { l.dropIndex = stops.lastIndexOf(l.city); });
+    out.load = loads; out.stops = stops; out.route = route; out.km = Math.round(km);
+    out.units = loads.reduce(function (s, l) { return s + l.units; }, 0);
+    out.intervals = route.intervals;
     out.capOk = out.intervals.every(function (k) { return usedCapacity(k) + 1 <= state.capacity; });
-    out.revenue = Math.round(usable.reduce(function (s, l) { return s + l.reward * l.units / l.qty; }, 0));
-    out.cost = Math.round(km * tr.costKm * 0.9 * (1 + tr.haul * 0.05) * (state.base.buff.cost || 1));
+    out.revenue = Math.round(loads.reduce(function (s, l) { return s + l.reward * l.units / l.qty; }, 0));
+    // 保留最低计费里程，行驶和交付使用未取整的实际轨道里程。
+    out.cost = Math.round(Math.max(24, km) * tr.costKm * 0.9 * (1 + tr.haul * 0.05) * (state.base.buff.cost || 1));
     out.profit = out.revenue - out.cost;
     out.duration = Math.round(km / (80 * tr.speed) * 10) / 10;
     out.etaMonth = Math.max(1, Math.ceil(km / (600 * tr.speed)));
@@ -434,7 +404,7 @@
     state.cash -= e.cost;
     e.load.forEach(function (l) { station(l.from).stock -= l.units; });
     var trip = { id:'P' + (++uid), trainId:loco.id, stops:e.stops.slice(), load:e.load.slice(),
-      progress:0, km:e.km, intervals:e.intervals, etaMonth:e.etaMonth,
+      progress:0, km:e.km, route:e.route, intervals:e.intervals, etaMonth:e.etaMonth,
       cost:e.cost, revenue:e.revenue, delivered:{} };
     state.trips.push(trip);
     loco.status = 'running'; loco.tripId = trip.id; loco.progress = 0; loco.phase = 0;
@@ -458,22 +428,12 @@
   function tickTrains(items) {
     var tr = train(state.train), dpm = 600 * tr.speed, done = [];
     state.trips.forEach(function (t) {
-      t.progress = Math.min(1, t.progress + dpm / Math.max(1, t.km));
+      t.progress = Math.min(1, t.progress + dpm / t.route.km);
       var loco = fleetById(t.trainId);
       if (loco) { loco.progress = t.progress; loco.phase = t.progress; }
-      var segs = [], total = 0;
-      for (var i = 0; i < t.stops.length - 1; i++) {
-        var d = kmBetween(station(t.stops[i]), station(t.stops[i + 1]));
-        segs.push(d); total += d;
-      }
-      var target = t.progress * total, acc = 0, idx = 0;
-      for (var j = 0; j < segs.length; j++) {
-        idx = j + 1;
-        if (acc + segs[j] >= target) break;
-        acc += segs[j];
-      }
+      var travelled = t.progress * t.route.km;
       t.load.forEach(function (l, li) {
-        if (t.delivered[li] || t.stops.indexOf(l.city) > idx) return;
+        if (t.delivered[li] || travelled + 1e-8 < t.route.stopKm[l.dropIndex]) return;
         t.delivered[li] = 1;
         var d = demandById(l.orders[0]);
         if (!d) return;
@@ -501,7 +461,7 @@
   function nearestSingleStation(lon, lat) {
     var center = { lon:lon, lat:lat }, best = null, bd = Infinity;
     N.real.forEach(function (s) {
-      if (!s.singleLine) return;
+      if (!s.singleLine || !canStart(s)) return;
       var d = geoKm(center, s);
       if (d < bd) { bd = d; best = s; }
     });
@@ -514,9 +474,11 @@
     N.real.forEach(function (s) {
       if (s.name.indexOf(k) < 0) return;
       out.push({ id:s.id, name:s.name, lon:s.lon, lat:s.lat,
-        singleLine:!!s.singleLine, importance:s.importance || 0 });
+        singleLine:!!s.singleLine, onRail:!!(N.rail && N.rail.point(s.id)),
+        canStart:canStart(s), importance:s.importance || 0 });
     });
     return out.sort(function (a, b) {
+      if ((a.name === k) !== (b.name === k)) return a.name === k ? -1 : 1;
       return (b.singleLine ? 1 : 0) - (a.singleLine ? 1 : 0) || a.importance - b.importance;
     }).slice(0, limit || 8);
   }
@@ -564,12 +526,16 @@
   // GTFS 站点异步加载完成后，把开局兜底的演示枢纽换成真实基地站点（仍只有一座城）
   function ensureNational() {
     if (!state || !N.real.length) return;
-    if (state.citySpent || state.trips.length || state.fleet.length || state.month > 1) return;
+    if (state.citySpent || state.trips.length) return;
     if (N.realById[state.cities[0]]) return;
     var home = homeStation(state.base);
     if (!home) return;
     state.cities = [home.id];
     state.home = home.id;
+    state.selectedOrder = null;
+    state.draft.orderIds = [];
+    state.draft.stops = [];
+    demandUid = 0;
     resetCityEconomy();
     generateDemands(true);
     emit();
@@ -640,6 +606,8 @@
     if (expired) items.push({ label:'到期未完成需求 ' + expired + ' 条', value:0 });
     generateDemands(false);
     var tr = train(state.train);
+    state.draft.orderIds = state.draft.orderIds.filter(function (id) { return demandById(id); });
+    if (!state.draft.orderIds.length) state.draft.stops = [];
     var maintain = Math.round(state.cities.length * 15 + state.fleet.length * 200 + state.fleet.length * tr.haul * 40);
     items.push({ label:'站点 / 列车维护费', value:-maintain });
     state.cash -= maintain;
@@ -660,7 +628,7 @@
     usedCapacity: usedCapacity, fleetById: fleetById,
     allDemands: allDemands, demandById: demandById,
     acceptOrder: acceptOrder, removeOrder: removeOrder, selectOrder: selectOrder, setDraftTrain: setDraftTrain,
-    estimate: estimate, dispatch: dispatch, cancelTrip: cancelTrip,
+    addVia:addVia, removeVia:removeVia, estimate: estimate, dispatch: dispatch, cancelTrip: cancelTrip,
     buyCity: buyCity, buyTrain: buyTrain, buyFacility: buyFacility, facilityList: facilityList,
     netWorth: netWorth, advance: advance, reset: init,
     nearestSingleStation: nearestSingleStation, searchStations: searchStations, initStation: init

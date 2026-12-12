@@ -10,14 +10,14 @@
 - 数据：`data/network.js`（`window.NETWORK`）、`data/national/index.json`、`data/national/network.json`。
 
 ## Global Singletons & Load Order
-`NETWORK` → `Game`（`src/game.js`，经营核心 + `onChange/emit` 观察者）→ `GameMap`（`src/map.js`）→ `UI`（`src/ui.js`）→ `Tutorial`（`src/tutorial.js`）。
+`NETWORK` → `src/rail.js`（挂载到 `NETWORK`）→ `Game`（`src/game.js`，经营核心 + `onChange/emit` 观察者）→ `GameMap`（`src/map.js`）→ `UI`（`src/ui.js`）→ `Tutorial`（`src/tutorial.js`）。
 `UI.renderAll` 与 `Tutorial.checkProgress` 订阅 `Game.onChange`；状态在 `Game.init(base)` 后才创建。
 
 ## Domain Conventions
 - 时间刻度为「月」，`Game.advance()` 推进一月；`UI` 的自动运行每 1600ms 调一次。
 - **确定性**：不使用 `Math.random`，无随机否决；需求/AI 行为由 `month` 与 id 哈希派生，可复盘。
-- 经营层寻址用 `graph()` + `pathBetween()`（Dijkstra，直线估算里程）；显示/动画用 `railAdj` + `railPath()`（BFS 真实折线几何），二者刻意解耦。
-- 站点 `tier`：1 枢纽 / 2 一般 / 3 小站；`UNLOCK_RANGE_KM=150`、`LINK_RADIUS_KM=180`。
+- `NETWORK.rail.route(ids)` 在铁路图上按指定顺序逐段用 A* 寻路。派车预估、区间容量、列车位置、跟随高亮及月度交付共用路线及累计里程。无路径时禁止发车。数据来源与更新见 [线网说明](../data/national/README.md)。
+- 站点等级分枢纽、一般站和小站。解锁沿用 GTFS 相邻停站、`UNLOCK_RANGE_KM=150` 及线网连通检查。未购车站可以通过，装卸货限已购站。
 - 渲染层只读状态，`Game.emit()` 触发被动刷新。
 
 ## Authoritative Design Docs

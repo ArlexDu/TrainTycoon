@@ -237,8 +237,32 @@
   }
 
   // ===== 派车面板 =====
+  function stationNames(ids) {
+    return ids.map(function (id) { return esc(G.station(id).name); }).join(' → ');
+  }
+  function searchVia() {
+    var query = el('via-search').value.trim();
+    var hits = query ? G.searchStations(query, 8) : [];
+    el('via-results').innerHTML = hits.map(function (s) {
+      return '<button class="mini" data-via="' + s.id + '"' + (s.onRail ? '' : ' disabled') + '>' +
+        esc(s.name) + (s.onRail ? ' ＋' : ' · 无轨道') + '</button>';
+    }).join('') || (query ? '<span class="dim">未找到车站</span>' : '');
+  }
+  function renderVia(d, e) {
+    el('via-editor').classList.toggle('hidden', !d.orderIds.length);
+    if (!d.orderIds.length) {
+      el('via-search').value = '';
+      el('via-results').innerHTML = '';
+    }
+    el('via-stops').innerHTML = d.stops.map(function (id, i) {
+      return '<button class="chip" data-remove-via="' + i + '" title="移除此途经站">' +
+        (i + 1) + ' ' + esc(G.station(id).name) + ' ×</button>';
+    }).join('');
+    el('route-summary').innerHTML = e.route ? stationNames(e.stops) + ' · <b>' + e.km + ' km</b>' : '';
+  }
   function renderDispatch(st, e) {
     var d = st.draft;
+    renderVia(d, e);
     el('draft-orders').innerHTML = d.orderIds.length ? d.orderIds.map(function (id) {
       var o = G.demandById(id);
       return o ? '<span class="chip end" data-drop="' + id + '" title="点击移除">' +
@@ -263,6 +287,7 @@
       '<div class="est-detail' + (estDetailOpen ? '' : ' hidden') + '" id="est-detail">';
     if (e.stops.length) {
       html += '<div class="line"><span>行程</span><b>' + e.stops.length + ' 站 / ' + e.km + ' km</b></div>';
+      html += '<div class="dim">沿线车站　' + stationNames(e.route.passed) + '</div>';
       html += '<div class="line"><span>装载</span><b>' + e.units + ' / ' + e.cars + ' 节</b></div>';
       html += '<div class="line"><span>区间容量</span><b class="' + (e.capOk ? 'pos' : 'neg') + '">' + (e.capOk ? '可用' : '已满') + '</b></div>';
       html += '<div class="line"><span>预计走行</span><b>' + e.etaMonth + ' 月 · ' + e.duration + ' h</b></div>';
@@ -270,7 +295,7 @@
       html += '<div class="line profit"><span>预计净收益</span><b class="' + (e.profit >= 0 ? 'pos' : 'neg') + '">' + fmt(e.profit) + '</b></div>';
     } else html += '<div class="dim">接单后在此预览装载与收益</div>';
     html += '</div>';
-    if (!e.stops.length) html += '<div class="focus-guide" data-focus-target="#demand-board">先在需求板接一条需求 ↑</div>';
+    if (!d.orderIds.length) html += '<div class="focus-guide" data-focus-target="#demand-board">先在需求板接一条需求 ↑</div>';
     el('estimate').innerHTML = html;
 
     var reason = (!e.valid && e.reason && d.orderIds.length) ? e.reason : '';
@@ -362,7 +387,7 @@
   function renderTimeline(st) {
     el('timeline-rows').innerHTML = st.trips.length ? st.trips.map(function (t) {
       var loco = G.fleetById(t.trainId), pct = Math.round(t.progress * 100);
-      return '<div class="tr" data-trip="' + t.id + '">' + trainIcon(st.train) + '<div class="lbl">' +
+      return '<div class="tr" data-trip="' + t.id + '" title="' + stationNames(t.stops) + '">' + trainIcon(st.train) + '<div class="lbl">' +
         esc((loco ? loco.name : t.id) + ' · ' + t.stops.length + ' 站 / ETA ' + t.etaMonth + ' 月') + '</div>' +
         '<div class="bar"><div class="fill" style="width:' + pct + '%"></div><div class="tick" style="left:' + pct + '%"></div></div>' +
         '<div class="val">' + pct + '%</div></div>';
@@ -448,6 +473,21 @@
     el('draft-orders').onclick = function (e) {
       var b = e.target.closest('[data-drop]');
       if (b) G.removeOrder(b.getAttribute('data-drop'));
+    };
+    el('via-search').oninput = searchVia;
+    el('via-search').onkeydown = function (e) {
+      if (e.key !== 'Enter' || e.isComposing) return;
+      var first = el('via-results').querySelector('[data-via]:not(:disabled)');
+      if (first) first.click();
+    };
+    el('via-editor').onclick = function (e) {
+      var b = e.target.closest('[data-via]'), remove = e.target.closest('[data-remove-via]');
+      if (b) {
+        G.addVia(b.getAttribute('data-via'));
+        el('via-search').value = '';
+        searchVia();
+        el('via-search').focus();
+      } else if (remove) G.removeVia(+remove.getAttribute('data-remove-via'));
     };
     el('train-choice').onclick = function (e) {
       var b = e.target.closest('[data-loco]');

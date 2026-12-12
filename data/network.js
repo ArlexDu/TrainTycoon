@@ -136,11 +136,12 @@
   // 全国 GTFS 真实站点：作为按距离解锁/经营的小站点
   // 货流按最近枢纽继承并交错翻转，让同一圈小站点之间也能形成顺向货流
   var REAL = [], realById = {};
-  function registerNational(feed) {
+  function registerNational(feed, geo) {
     REAL.length = 0;
     Object.keys(realById).forEach(function (k) { delete realById[k]; });
     // 车次停靠次数 ≤2 视为「单线小站」，用于 IP 推荐基地
     var stops = feed.stations || [], trips = new Float32Array(stops.length);
+    var rail = global.NETWORK.rail = geo ? global.NETWORK.createRailGraph(geo, stops) : null;
     // 同一车次里相邻停靠的站点互为「线路相邻」，用于可购买站点判定
     var lineAdj = [];
     (feed.trips || []).forEach(function (t) {
@@ -161,7 +162,9 @@
     var n1 = Math.floor(stops.length * 0.05), n2 = Math.floor(stops.length * 0.20);
     order.forEach(function (idx, rank) { tierOf[idx] = rank < n1 ? 1 : (rank < n2 ? 2 : 3); });
     stops.forEach(function (r, i) {
-      var lon = Number(r[1]), lat = Number(r[2]), best = STATIONS[0], bestIdx = 0, bd = Infinity;
+      var point = rail && rail.point('g' + i);
+      var lon = point ? point[0] : Number(r[1]), lat = point ? point[1] : Number(r[2]);
+      var best = STATIONS[0], bestIdx = 0, bd = Infinity;
       STATIONS.forEach(function (h, hi) {
         var dx = (h.lon - lon) * Math.cos((h.lat + lat) * Math.PI / 360) * 111;
         var dy = (h.lat - lat) * 111;

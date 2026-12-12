@@ -82,6 +82,15 @@ main{flex:1;display:flex;min-height:0}
 .chips{display:flex;flex-wrap:wrap;gap:4px;min-height:26px;align-items:center;margin-bottom:7px}
 .chip{background:var(--bg2);border:1px solid var(--line);padding:2px 6px;font-size:11px}
 .chip.end{border-color:var(--accent);color:var(--accent)}
+#via-editor{margin-bottom:9px}
+#via-search{display:block;width:100%;margin:5px 0;padding:6px 8px;font-size:12px;background:var(--bg2);color:var(--ink);border:1px solid var(--line)}
+#via-search:focus{outline:1px solid var(--accent2)}
+#via-results,#via-stops{display:flex;flex-wrap:wrap;gap:4px;margin:5px 0;min-height:0}
+#via-results:empty,#via-stops:empty,#route-summary:empty{display:none}
+#via-stops button{color:var(--accent2)}
+#via-stops button:hover{border-color:var(--red)}
+#route-summary{font-size:11px;line-height:1.7;overflow-wrap:anywhere}
+#route-summary b{color:var(--accent);white-space:nowrap}
 .row-btn{display:flex;gap:6px;margin-bottom:12px}
 .mini{background:var(--bg2);color:var(--ink);border:1px solid var(--line);padding:4px 9px;font-size:11px}
 .mini:hover{border-color:var(--accent2)}

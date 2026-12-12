@@ -75,6 +75,8 @@
       if (!N.real.length) { out.innerHTML = '<span class="dim">站点数据加载中…</span>'; return; }
       var list = G.searchStations(k, 8);
       out.innerHTML = list.length ? list.map(function (s) {
+        if (!s.onRail) return '<div class="dim">' + esc(s.name) + ' · 暂无可用轨道</div>';
+        if (!s.canStart) return '<div class="dim">' + esc(s.name) + ' · 暂无可解锁的邻站</div>';
         return '<div class="search-hit" data-station="' + esc(s.id) + '">' + esc(s.name) +
           (s.singleLine ? '<span class="dim"> 单线小站</span>' : '') + '</div>';
       }).join('') : '<span class="dim">没有匹配的站点</span>';

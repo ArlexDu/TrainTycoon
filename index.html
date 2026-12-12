@@ -80,6 +80,13 @@
           <div class="seg" id="train-choice"></div>
           <div class="field-label">装载分配 <span class="dim">（车厢数由列车等级决定）</span></div>
           <div class="loads" id="load-list"></div>
+          <div id="via-editor" class="hidden">
+            <label class="field-label" for="via-search">途经站 <span class="dim">按顺序点地图车站或搜索添加</span></label>
+            <input id="via-search" placeholder="输入站名，可选多站" autocomplete="off">
+            <div id="via-results"></div>
+            <div id="via-stops" class="chips"></div>
+            <div id="route-summary"></div>
+          </div>
           <div class="estimate" id="estimate"></div>
           <button class="primary" id="launch-btn">确认发车</button>
           <div class="launch-reason" id="launch-reason"></div>
@@ -177,6 +184,7 @@
 
 <script src="vendor/maplibre-gl.js"></script>
 <script src="data/network.js"></script>
+<script src="src/rail.js"></script>
 <script src="src/game.js"></script>
 <script src="src/map.js"></script>
 <script src="src/ui.js"></script>

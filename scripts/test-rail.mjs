@@ -1,0 +1,129 @@
+// node scripts/test-rail.mjs
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+globalThis.window = globalThis;
+await import('../data/network.js');
+await import('../src/rail.js');
+await import('../src/game.js');
+const N = window.NETWORK, G = window.Game;
+const read = file => JSON.parse(readFileSync(new URL('../data/national/' + file, import.meta.url)));
+const feed = read('index.json'), geo = read('network.json');
+
+// 直接连通的边绕远，短路径经过两个道岔。另一条线在图面交叉但没有共用节点。
+const a = [110,30], b = [111,30], p = [110.3,30.1], q = [110.6,30.1];
+const c = [110.5,29], d = [110.5,31];
+const toy = N.createRailGraph({
+  stations:{ A:a, B:b, C:c, D:d },
+  features:[[a,[110,31],b], [p,a], [p,q], [b,q], [c,d]].map(coordinates => ({geometry:{coordinates}}))
+}, ['A','B','C','D'].map(code => [code,0,0,code]));
+assert.deepEqual(toy.route(['g0','g1']).points, [a,p,q,b]);
+assert.deepEqual(toy.route(['g1','g0','g1']).points, [b,q,p,a,p,q,b]);
+assert.ok(N.railPosition(toy.route(['g0','g1']), 0.5)[1] > 30.09);
+assert.equal(toy.route(['g0','g1','g2']), null);
+assert.equal(toy.route(['g0','unknown']), null);
+
+G.init('east');
+assert.equal(G.pathBetween('g0','g1'), null);
+N.registerNational(feed, geo);
+G.ensureNational();
+const rail = N.rail;
+const id = name => N.real.find(s => s.name === name).id;
+assert.equal(G.state.home, id('镇江'));
+assert.equal(N.real.filter(s => rail.point(s.id)).length, Object.keys(geo.stations).length);
+assert.equal(G.searchStations('衡水南')[0].onRail, false);
+
+function checkRoute(stops, route) {
+  const { points, cumulative, km, stopKm, intervals } = route;
+  assert.ok(km > 0);
+  assert.equal(points.length, cumulative.length);
+  assert.equal(stopKm.length, stops.length);
+  assert.equal(km, cumulative.at(-1));
+  // 任意两点之间必须存在原始线段，不能抄近路、切弯或跨站补直线。
+  const segments = new Set();
+  for (const i of intervals) {
+    const line = geo.features[i].geometry.coordinates;
+    for (let j = 1; j < line.length; j++) {
+      segments.add(line[j-1] + '>' + line[j]);
+      segments.add(line[j] + '>' + line[j-1]);
+    }
+  }
+  for (let i = 1; i < points.length; i++) {
+    assert.ok(cumulative[i] > cumulative[i-1]);
+    assert.ok(segments.has(points[i-1] + '>' + points[i]));
+    const mid = N.railPosition(route, (cumulative[i-1] + cumulative[i]) / (2 * km));
+    const y = lat => Math.asinh(Math.tan(lat * Math.PI / 180));
+    assert.ok(Math.abs(mid[0] - (points[i-1][0] + points[i][0]) / 2) < 1e-8);
+    assert.ok(Math.abs(y(mid[1]) - (y(points[i-1][1]) + y(points[i][1])) / 2) < 1e-8);
+  }
+  stops.forEach((s, i) => {
+    const pos = N.railPosition(route, stopKm[i] / km);
+    assert.ok(pos.every((x,j) => Math.abs(x - rail.point(s)[j]) < 1e-8));
+  });
+}
+
+for (const base of N.bases) {
+  G.init(base.id);
+  const starter = G.station(G.state.home).demands[0];
+  G.buyCity(G.cityCandidates().find(c => c.produce === starter.cargo).id);
+  G.buyFacility('locomotive');
+  G.acceptOrder(starter.id);
+  const e = G.estimate();
+  assert.ok(e.valid, base.name + e.reason);
+  checkRoute(e.stops, e.route);
+  G.dispatch();
+  G.advance();
+  assert.equal(G.state.ledger.gross, e.revenue);
+  assert.equal(G.state.trips.length, 0);
+}
+
+G.reset('east');
+G.buyCity(id('仙林'));
+G.buyFacility('locomotive');
+const order = G.station(G.state.home).demands[0];
+G.acceptOrder(order.id);
+const direct = G.estimate();
+G.addVia(id('大港南'));
+G.addVia(id('丹徒'));
+const plan = G.estimate();
+assert.ok(plan.valid && plan.km > direct.km);
+assert.deepEqual(plan.stops, ['仙林','大港南','丹徒','镇江'].map(id));
+checkRoute(plan.stops, plan.route);
+const reverse = plan.stops.slice().reverse();
+const backward = rail.route(reverse);
+checkRoute(reverse, backward);
+assert.deepEqual(backward.points, plan.route.points.slice().reverse());
+assert.deepEqual(backward.intervals, plan.intervals);
+assert.deepEqual(G.pathBetween(id('大港南'), id('镇江')), ['大港南','丹徒','镇江'].map(id));
+assert.ok(rail.distance(id('丹徒'), id('镇江')) < 20);
+
+// 跨海断路时，预估失败，发车不能扣款、扣库存或占车。
+const cash = G.state.cash, stock = G.station(id('仙林')).stock;
+G.addVia(id('海口'));
+assert.match(G.estimate().reason, /无可用铁路路径/);
+G.dispatch();
+assert.equal(G.state.cash, cash);
+assert.equal(G.station(id('仙林')).stock, stock);
+assert.equal(G.state.fleet[0].status, 'idle');
+G.removeVia(2);
+G.dispatch();
+assert.deepEqual(G.state.trips[0].route.points, plan.route.points);
+assert.deepEqual(G.state.draft.stops, []);
+G.advance();
+assert.equal(G.state.ledger.gross, plan.revenue);
+
+// 长途绕行时进入最后一段仍不能提前交付。
+G.reset('east');
+G.buyCity(id('仙林'));
+G.buyFacility('locomotive');
+const longOrder = G.station(G.state.home).demands[0];
+longOrder.reward = 5000;
+G.acceptOrder(longOrder.id);
+G.addVia(id('徐州'));
+assert.equal(G.estimate().etaMonth, 2);
+G.dispatch();
+G.advance();
+assert.equal(G.state.ledger.gross, 0);
+G.advance();
+assert.equal(G.state.ledger.gross, 5000);
+console.log('铁路寻路、双向拼接、四基地首单、多站派车、断路与分月交付通过');

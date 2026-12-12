@@ -4,14 +4,11 @@
   'use strict';
   var N = global.NETWORK, G = global.Game, ml = global.maplibregl;
   var map, cv, ctx, W = 0, H = 0, ready = false;
-  var hover = null, trainPos = [], last = 0, realStations = [], importance = null;
-  var netFeatures = null, railAdj = null, railCoord = null, nodeGrid = null, nodeFeatures = null;
-  var railPathCache = {}, railFeatureCache = {}, routeGeomCache = {}, gameLinesSig = '';
-  var featureKind = {};
+  var hover = null, trainPos = [], last = 0;
+  var draftPlan = null, gameLinesSig = '';
   var cityCand = {}, cityCandSig = '';
   var filterMode = 'all', filterCargo = '', focusedOrder = null;
   var followTripId = null, followProgress = -1;
-  var CELL_DEG = 0.2, Q = 0.005;
   var CARGO_VOX = {
     coal:        { base:'#6d6352', light:'#948872', dark:'#3f3930' },
     ore:         { base:'#8a6244', light:'#bd8e66', dark:'#4b3424' },
@@ -162,32 +159,22 @@
       ctx.strokeRect(t2.x - 12.5, t2.y - 12.5, 25, 25);
     }
   }
-  // 沿行程折线按累计里程做单向进度插值
-  function positionOn(stops, t, tripId) {
-    var pts = tripId && netFeatures ? pathFor(stops, tripId) : null;
-    if (!pts || pts.length < 2) pts = stops.map(function (id) { var s = G.station(id); return [s.lon, s.lat]; });
-    var segs = [], total = 0;
-    for (var i = 0; i < pts.length - 1; i++) {
-      var d = Math.hypot((pts[i + 1][0] - pts[i][0]) * 0.82, pts[i + 1][1] - pts[i][1]);
-      segs.push({ a:pts[i], b:pts[i + 1], d:d }); total += d;
-    }
-    if (!total) return null;
-    var target = Math.max(0, Math.min(1, t)) * total, acc = 0;
-    for (var j = 0; j < segs.length; j++) {
-      if (acc + segs[j].d >= target) {
-        var f = (target - acc) / segs[j].d;
-        var a = project(segs[j].a[0], segs[j].a[1]), b = project(segs[j].b[0], segs[j].b[1]);
-        return { x:a.x + (b.x - a.x) * f, y:a.y + (b.y - a.y) * f, dx:b.x - a.x, dy:b.y - a.y };
-      }
-      acc += segs[j].d;
-    }
-    return null;
+  // 车点、命中检测和跟随镜头都读取发车时确定的轨道，不再按站点坐标补直线。
+  function positionOn(trip, progress) {
+    if (!trip.route) return null;
+    var point = N.railPosition(trip.route, progress), pixel = project(point[0], point[1]);
+    // 用相邻一米的轨道位置确定车头方向，到终点时从后方取样。
+    var step = progress < 0.5 ? 1 : -1;
+    var ref = N.railPosition(trip.route, progress + step * 0.001 / trip.route.km);
+    var q = project(ref[0], ref[1]);
+    return { x:pixel.x, y:pixel.y, lon:point[0], lat:point[1],
+      dx:step * (q.x - pixel.x), dy:step * (q.y - pixel.y) };
   }
   // 表现层视觉进度：发车后沿真实线路平滑走行；月度交付仍由 Game.advance() 的 trip.progress 决定
-  var tripBorn = {}, TRIP_MS = 9000;
+  var tripBorn = new WeakMap(), TRIP_MS = 9000;
   function visualProgress(trip, now) {
-    if (tripBorn[trip.id] === undefined) tripBorn[trip.id] = now;
-    return Math.max(0, Math.min(1, (now - tripBorn[trip.id]) / TRIP_MS));
+    if (!tripBorn.has(trip)) tripBorn.set(trip, now);
+    return Math.max(0, Math.min(1, (now - tripBorn.get(trip)) / TRIP_MS));
   }
   function drawLoco(tr, sel) {
     var c = tr.color;
@@ -217,7 +204,7 @@
     var tr = G.train(st.train), step = 12;
     st.trips.forEach(function (trip) {
       var v = visualProgress(trip, now);
-      var pos = positionOn(trip.stops, v, trip.id);
+      var pos = positionOn(trip, v);
       if (!pos) return;
       trainPos.push({ id:trip.id, x:pos.x, y:pos.y });
       var sel = followTripId === trip.id;
@@ -233,9 +220,6 @@
         drawCar(CARGO_VOX[cargoByCar[k - 1]] || CARGO_VOX.coal, -step * k - 4, sel);
       }
       ctx.restore();
-    });
-    Object.keys(tripBorn).forEach(function (id) {
-      if (!st.trips.some(function (t) { return t.id === id; })) delete tripBorn[id];
     });
   }
 
@@ -270,7 +254,12 @@
       syncOwnedStations(st);
       syncGameLines(st);
       stations(st); trains(st, now); followNow(st, now);
-    } else { trainPos = []; }
+    } else {
+      trainPos = [];
+      draftPlan = null; gameLinesSig = ''; followTripId = null; followProgress = -1;
+      var rs = map.getSource('selected-rail-geo');
+      if (rs) rs.setData(collection([]));
+    }
   }
   // 静止时维持列车动画；相机变化的帧交给 map 'render' 事件立即重绘
   function frame(now) {
@@ -278,131 +267,6 @@
     global.requestAnimationFrame(frame);
   }
 
-  // network.json 的几何被导入脚本量化到 0.015° 网格，呈直角阶梯；
-  // 两遍 1:2:1 加权平滑把阶梯变成圆滑走向，仅用于全国概略显示
-  function smoothNetwork(geo) {
-    geo.features.forEach(function (f) {
-      var cur = f.geometry.coordinates;
-      if (cur.length < 4) return;
-      for (var pass = 0; pass < 2; pass++) {
-        var out = [cur[0]];
-        for (var i = 1; i < cur.length - 1; i++) {
-          out.push([(cur[i - 1][0] + 2 * cur[i][0] + cur[i + 1][0]) / 4,
-                    (cur[i - 1][1] + 2 * cur[i][1] + cur[i + 1][1]) / 4]);
-        }
-        out.push(cur[cur.length - 1]);
-        cur = out;
-      }
-      f.geometry.coordinates = cur;
-    });
-    return geo;
-  }
-  // 全国线网由 5420 条量化短线拼成：把端点接成真实线路图，用于沿线高亮与列车走行
-  function gkey(lon, lat) { return Math.floor(lon / CELL_DEG) + '|' + Math.floor(lat / CELL_DEG); }
-  function nkey(c) { return Math.round(c[0] / Q) + '|' + Math.round(c[1] / Q); }
-  function buildRailGraph(geo) {
-    netFeatures = geo.features;
-    railAdj = {}; railCoord = {}; nodeGrid = {}; nodeFeatures = {};
-    railPathCache = {}; railFeatureCache = {}; routeGeomCache = {}; gameLinesSig = ''; featureKind = {};
-    netFeatures.forEach(function (f, idx) {
-      f.properties = { id: idx };
-      var coords = f.geometry.coordinates;
-      for (var i = 0; i < coords.length; i++) {
-        var c = coords[i], k = nkey(c);
-        if (!railAdj[k]) {
-          railAdj[k] = []; railCoord[k] = c;
-          var gk = gkey(c[0], c[1]);
-          (nodeGrid[gk] || (nodeGrid[gk] = [])).push(k);
-        }
-        var owners = nodeFeatures[k] || (nodeFeatures[k] = []);
-        if (owners.indexOf(idx) < 0) owners.push(idx);
-        if (i > 0) {
-          var p = nkey(coords[i - 1]);
-          if (p !== k && railAdj[k].indexOf(p) < 0) {
-            railAdj[k].push(p); railAdj[p].push(k);
-          }
-        }
-      }
-    });
-  }
-  function nearestNode(s) {
-    if (!nodeGrid) return null;
-    var gi = Math.floor(s.lon / CELL_DEG), gj = Math.floor(s.lat / CELL_DEG), best = null, bd = Infinity;
-    for (var di = -1; di <= 1; di++) for (var dj = -1; dj <= 1; dj++) {
-      (nodeGrid[(gi + di) + '|' + (gj + dj)] || []).forEach(function (k) {
-        var c = railCoord[k], dx = c[0] - s.lon, dy = c[1] - s.lat, d = dx * dx + dy * dy;
-        if (d < bd) { bd = d; best = k; }
-      });
-    }
-    return best;
-  }
-  // Chaikin 角切割：把量化网格留下的 90° 直角折线变成圆滑走向
-  function smoothPolyline(coords, passes) {
-    for (var p = 0; p < passes; p++) {
-      if (coords.length < 3) break;
-      var out = [coords[0]];
-      for (var i = 0; i < coords.length - 1; i++) {
-        var a = coords[i], b = coords[i + 1];
-        out.push([a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25]);
-        out.push([a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]);
-      }
-      out.push(coords[coords.length - 1]);
-      coords = out;
-    }
-    return coords;
-  }
-  // 沿真实线路点做 BFS，把两站之间的铁路折线拼出来（不再是直线）
-  function railPath(sa, sb) {
-    if (!railAdj) return null;
-    var key = sa.id < sb.id ? sa.id + '|' + sb.id : sb.id + '|' + sa.id;
-    if (key in railPathCache) return railPathCache[key];
-    var start = nearestNode(sa), end = nearestNode(sb);
-    if (!start || !end) { railPathCache[key] = null; railFeatureCache[key] = []; return null; }
-    var prev = {}, q = [start], head = 0, seen = {};
-    seen[start] = 1;
-    while (head < q.length && head < 60000) {
-      var cur = q[head++];
-      if (cur === end) break;
-      var nxs = railAdj[cur] || [];
-      for (var i = 0; i < nxs.length; i++) {
-        if (seen[nxs[i]]) continue;
-        seen[nxs[i]] = 1; prev[nxs[i]] = cur; q.push(nxs[i]);
-      }
-    }
-    if (!seen[end]) { railPathCache[key] = null; railFeatureCache[key] = []; return null; }
-    var keys = [end];
-    while (keys[0] !== start) keys.unshift(prev[keys[0]]);
-    var fids = {};
-    keys.forEach(function (k) {
-      (nodeFeatures[k] || []).forEach(function (id) { fids[id] = 1; });
-    });
-    railFeatureCache[key] = Object.keys(fids);
-    var coords = [[sa.lon, sa.lat]];
-    keys.forEach(function (k) { coords.push(railCoord[k]); });
-    coords.push([sb.lon, sb.lat]);
-    coords = smoothPolyline(coords, coords.length < 400 ? 2 : 1);
-    railPathCache[key] = coords;
-    return coords;
-  }
-  // 该区间沿已有线网走过哪些要素，用于 feature-state 着色
-  function railFeatureIds(sa, sb) {
-    var key = sa.id < sb.id ? sa.id + '|' + sb.id : sb.id + '|' + sa.id;
-    if (key in railFeatureCache) return railFeatureCache[key];
-    railPath(sa, sb);
-    return railFeatureCache[key] || [];
-  }
-  function pathFor(stops, routeId) {
-    if (routeId in routeGeomCache) return routeGeomCache[routeId];
-    if (!netFeatures) return null; // 线网未就绪时不缓存失败结果
-    var coords = [];
-    for (var i = 0; i < stops.length - 1; i++) {
-      var seg = railPath(G.station(stops[i]), G.station(stops[i + 1]));
-      if (!seg) { coords = null; break; }
-      coords = coords.concat(i > 0 ? seg.slice(1) : seg);
-    }
-    routeGeomCache[routeId] = coords && coords.length > 1 ? coords : null;
-    return routeGeomCache[routeId];
-  }
   // 已解锁站点名交给 owned-stations 图层，并让通用站名图层避开它们
   var ownedFeatureState = {};
   function syncOwnedStations(st) {
@@ -431,24 +295,41 @@
     cityCand = {};
     G.cityCandidates().forEach(function (c) { cityCand[c.id] = c; });
   }
-  // 发车时 pathFor() 已为这趟车定下唯一一条线路（stops[0] 起点 → stops[last] 终点）。
-  // 选中列车时直接绘制这一条；positionOn() 用同一份几何，列车与亮线完全重合。
+  // 预览和跟车直接复用同一份寻路结果，切换方向或途经顺序都会更新。
   function syncGameLines(st) {
     var src = map.getSource('selected-rail-geo');
     if (!src) return;
-    var trip = followTripId ? st.trips.filter(function (t) { return t.id === followTripId; })[0] : null;
-    var sig = trip ? trip.id + ':' + trip.stops.join(',') : '';
+    var trip = followTripId && st.trips.filter(function (t) { return t.id === followTripId; })[0];
+    var plan = trip || draftPlan;
+    var sig = plan ? plan.stops.join(',') : '';
     if (sig === gameLinesSig) return;
     gameLinesSig = sig;
-    if (!trip) { src.setData(collection([])); return; }
-    var pts = pathFor(trip.stops, trip.id) || trip.stops.map(function (id) {
-      var s = G.station(id); return [s.lon, s.lat];
-    });
-    src.setData(collection(pts.length > 1 ? [
-      { type:'Feature', geometry:{ type:'LineString', coordinates:pts }, properties:{} }
+    src.setData(collection(plan ? [
+      { type:'Feature', geometry:{ type:'LineString', coordinates:plan.route.points }, properties:{} }
     ] : []));
   }
-  // 镜头：选基地以基地为中心 Z8；选需求只跳到该需求站点（不进入线路演示）
+  function showDraft(st) {
+    var e = st && st.draft.orderIds.length ? G.estimate() : null;
+    var prev = draftPlan;
+    draftPlan = e && e.route ? e : null;
+    if (!draftPlan || (prev && prev.stops.join(',') === draftPlan.stops.join(','))) return;
+    followTripId = null; followProgress = -1;
+    var bounds = new ml.LngLatBounds();
+    draftPlan.route.points.forEach(function (p) { bounds.extend(p); });
+    map.fitBounds(bounds, { padding:55, maxZoom:12, duration:420 });
+  }
+  // 接单后，地图上的车站可按点击顺序加入途经站。只经过，不在未购站装卸。
+  function viaAt(p) {
+    var best = null, min = 12;
+    var hits = map.queryRenderedFeatures([[p.x - 10, p.y - 10], [p.x + 10, p.y + 10]],
+      { layers:['national-stations'] });
+    hits.forEach(function (hit) {
+      var id = 'g' + hit.properties.id, q = sp(id), d = Math.hypot(p.x - q.x, p.y - q.y);
+      if (d < min) { best = id; min = d; }
+    });
+    return best || pickStation(p);
+  }
+  // 选基地以基地为中心 Z8。尚无完整路线时只定位需求站。
   function focusStation(id, zoom) {
     var s = G.station(id);
     if (!s || !map) return;
@@ -470,8 +351,8 @@
     var v = visualProgress(trip, now);
     if (Math.abs(v - followProgress) < 0.004) return;
     followProgress = v;
-    var pos = positionOn(trip.stops, v, trip.id);
-    if (pos) map.jumpTo({ center:map.unproject([pos.x, pos.y]) });
+    var pos = positionOn(trip, v);
+    if (pos) map.jumpTo({ center:[pos.lon, pos.lat] });
   }
   function tripEnds(st) {
     var trip = st.trips.filter(function (t) { return t.id === followTripId; })[0];
@@ -491,12 +372,10 @@
     });
   }
   function loadNational() {
-    map.addSource('national-network', { type:'geojson', data:collection([]), maxzoom:9, promoteId:'id' });
-    // 线网数据就绪后重算一次选中线路（发车可能早于 network.json 加载）
-    map.on('sourcedata', function (e) {
-      if (e.sourceId === 'national-network' && e.isSourceLoaded) gameLinesSig = '';
-    });
-    map.addSource('selected-rail-geo', { type:'geojson', data:collection([]) });
+    map.addSource('national-network', { type:'geojson', data:collection([]), maxzoom:16,
+      tolerance:0.1, generateId:true,
+      attribution:'铁路 © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap 贡献者</a> · ODbL' });
+    map.addSource('selected-rail-geo', { type:'geojson', data:collection([]), maxzoom:16, tolerance:0.1 });
     map.addLayer({ id:'selected-rail-glow', type:'line', source:'selected-rail-geo',
       layout:{ 'line-cap':'round','line-join':'round' },
       paint:{ 'line-color':'#f2e6c9','line-opacity':0.28,
@@ -505,7 +384,7 @@
       layout:{ 'line-cap':'round','line-join':'round' },
       paint:{ 'line-color':'#f2e6c9','line-opacity':0.95,
         'line-width':['interpolate',['linear'],['zoom'],5,2,14,3.6] } });
-    map.addLayer({ id:'national-network', type:'line', source:'national-network', maxzoom:14,
+    map.addLayer({ id:'national-network', type:'line', source:'national-network',
       layout:{ 'line-cap':'round','line-join':'round' },
       paint:{
         'line-color':['case',
@@ -523,7 +402,7 @@
           6,['case',['==',['feature-state','kind'],'selected'],1.9,['==',['feature-state','kind'],'owned'],1.1,1.35],
           9,['case',['==',['feature-state','kind'],'selected'],2.4,['==',['feature-state','kind'],'owned'],1.6,2],
           10,['case',['==',['feature-state','kind'],'selected'],2.6,['==',['feature-state','kind'],'owned'],1.8,2]]
-      } });
+      } }, 'selected-rail-glow');
     map.addSource('national-stations', { type:'geojson', data:collection([]), promoteId:'id' });
     map.addLayer({ id:'national-stations', type:'circle', source:'national-stations', minzoom:5,
       paint:{ 'circle-color':'#8bedda','circle-opacity':0.9,'circle-stroke-color':'#153448','circle-stroke-width':0.8,
@@ -542,31 +421,31 @@
           9,['case',['==',['feature-state','owned'],true],1,['>=',['get','imp'],4],1,0],
           12,['case',['==',['feature-state','owned'],true],1,['>=',['get','imp'],4],1,0]]
       } });
-    fetch('data/national/network.json').then(function (r) { return r.json(); }).then(function (geo) {
-      var smoothed = smoothNetwork(geo);
-      buildRailGraph(smoothed);
-      map.getSource('national-network')?.setData(smoothed);
-    }).catch(function () { if (global.UI) global.UI.toast('全国线网数据加载失败', true); });
-    fetch('data/national/index.json').then(function (r) { return r.json();     }).then(function (feed) {
-      realStations = feed.stations;
-      N.registerNational(feed);
+    function loadJson(file) {
+      return fetch('data/national/' + file).then(function (r) {
+        if (!r.ok) throw new Error(file + ' HTTP ' + r.status);
+        return r.json();
+      });
+    }
+    Promise.all([loadJson('index.json'), loadJson('network.json')]).then(function (data) {
+      var feed = data[0], geo = data[1];
+      N.registerNational(feed, geo);
+      map.getSource('national-network').setData(collection(geo.features));
+      var features = N.real.map(function (s, i) {
+        return { type:'Feature', id:i, geometry:{ type:'Point', coordinates:[s.lon, s.lat] },
+          properties:{ name:s.name, imp:s.importance, id:i } };
+      });
+      map.getSource('national-stations').setData(collection(features));
       G.ensureNational();
-      // 用 GTFS 车次停靠次数给站点分级：低缩放先显示大站，拉近后显示全部
-      importance = new Float32Array(feed.stations.length);
-      feed.trips.forEach(function (t) {
-        (t[4] || []).forEach(function (r) { if (r && r[0] < importance.length) importance[r[0]]++; });
-      });
-      var features = feed.stations.map(function (s, i) {
-        return { type:'Feature', id:i, geometry:{ type:'Point', coordinates:[s[1], s[2]] },
-          properties:{ name:s[0], imp:importance[i] } };
-      });
-      map.getSource('national-stations')?.setData(collection(features));
       N.meta.snapshot = 'GTFS ' + feed.version;
       N.meta.realStations = feed.stations.length;
       N.meta.realTrips = feed.trips.length;
       G.emit();
       focusHome();
-    }).catch(function () { if (global.UI) global.UI.toast('全国站点数据加载失败', true); });
+    }).catch(function (err) {
+      console.error(err);
+      if (global.UI) global.UI.toast('全国站点或铁路网加载失败，请刷新重试', true);
+    });
   }
 
   function init() {
@@ -583,16 +462,22 @@
     map.on('click', function (e) {
       var st = G.state;
       if (!st) return;
-      if (pickStation(e.point)) return; // 站点信息由悬停浮层展示，不在地图上直接购买
       var rid = pickTrain(e.point);
       if (rid) { followTrip(rid); return; }
+      if (st.draft.orderIds.length && !followTripId && N.rail) {
+        var via = viaAt(e.point);
+        if (via) { G.addVia(via); return; }
+      }
+      if (pickStation(e.point)) return;
       followTrip(null);
       G.selectOrder(null);
       if (global.UI && global.UI.hideStationTip) global.UI.hideStationTip();
     });
     map.on('mousemove', function (e) {
       hover = pickStation(e.point);
-      map.getCanvas().style.cursor = hover || pickTrain(e.point) ? 'pointer' : '';
+      var st = G.state;
+      var via = st && st.draft.orderIds.length && !followTripId && N.rail && viaAt(e.point);
+      map.getCanvas().style.cursor = via || hover || pickTrain(e.point) ? 'pointer' : '';
       if (!global.UI) return;
       if (hover && global.UI.showStationTip) {
         var oe = e.originalEvent || e;
@@ -616,6 +501,8 @@
       draw(global.performance.now());
     });
     G.onChange(function (st) {
+      showDraft(st);
+      if (draftPlan) { focusedOrder = st.selectedOrder; return; }
       if (!st || !st.selectedOrder) { focusedOrder = null; return; }
       if (st.selectedOrder === focusedOrder) return;
       focusedOrder = st.selectedOrder;
