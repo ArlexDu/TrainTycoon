@@ -29,6 +29,7 @@
     return n <= 0 ? '本月到期' : '剩 ' + n + ' 月';
   }
   function cargoIcon(id) {
+    if (N.products[id]) return '<span class="yard-cube" style="background:' + N.products[id].color + '" title="' + N.products[id].name + '"></span>';
     var c = N.cargo[id];
     if (!c) return '';
     return '<img class="cargo-icon" src="assets/art/icons/' + id + '.png' +
@@ -59,7 +60,7 @@
   // ===== 当前主任务：由状态纯派生 =====
   var STAGES = {
     buyCity: { step:1, title:'建设第一个邻站',   hint:'优先建设能为首单供货的邻站', targetSel:'#city-shop', actionId:'focus-action', actionText:'去建站', tone:'normal' },
-    buyTrain:{ step:1, title:'买第一台列车',     hint:'财富与升级里购入列车',   targetSel:'#facility-shop', actionId:'focus-action', actionText:'去买车 ↑',       tone:'normal' },
+    buyTrain:{ step:1, title:'买第一台列车',     hint:'购买车辆里选一列',       targetSel:'#train-buy-list', actionId:'focus-action', actionText:'去买车 ↑',       tone:'normal' },
     accept:  { step:1, title:'接一条需求',       hint:'先选标有「可发车」的订单',     targetSel:'#demand-board',  actionId:'focus-action', actionText:'去接单 ↑',       tone:'normal' },
     train:   { step:2, title:'选一列空闲列车',   hint:'列车等级决定车厢数',     targetSel:'#train-choice',  actionId:'focus-action', actionText:'去选车 ↑',       tone:'normal' },
     fix:     { step:2, title:'先解决卡点',       hint:'按提示修正派车计划',     targetSel:'#estimate',      actionId:'focus-action', actionText:'去修正 ↑',       tone:'warn' },
@@ -79,6 +80,9 @@
       title:'施工中 · ' + building.length + ' 站',hint:'推进一月后通车 · ' +
         building.map(function (id) { return G.station(id).name; }).join('、'),
       actionId:'advance',targetSel:'#advance',tone:'normal'};
+    if (st.freight.length && !st.trips.length && !st.draft.orderIds.length && !st.fleet.some(G.available)) {
+      return {stage:'lines',step:3,title:'工业班列 · ' + st.freight.length + ' 条',hint:'推进一月运料加工 · 在体素货场调整排班或释放车辆',actionId:'advance',targetSel:'#advance',tone:'normal'};
+    }
     if (st.lines.length && !st.trips.length && !st.draft.orderIds.length && !st.fleet.some(G.available)) {
       return {stage:'lines',step:3,title:'固定线路经营',hint:'推进一月检查货源与订单',actionId:'advance',targetSel:'#advance',tone:'normal'};
     }
@@ -92,7 +96,7 @@
         if (st.suggestion) sel = '#supply-guide';
         else if (hint.indexOf('库存') >= 0) sel = '#advance';
         else if (hint.indexOf('列车') >= 0) sel = '#train-choice';
-        else if (hint.indexOf('资金') >= 0) sel = '#facility-shop';
+        else if (hint.indexOf('资金') >= 0) sel = '#train-buy-list';
       }
     } else if (st.trips.length) stage = 'advance';
     else if (G.allDemands().length) {
@@ -103,8 +107,9 @@
     }
     else { stage = 'advance'; hint = '推进一月刷新订单池'; }
     if (stage === 'train' && !st.fleet.some(G.available)) {
-      sel = '#facility-shop';
-      if (st.lines.length) hint = '可购车或从固定线路释放列车';
+      sel = '#train-buy-list';
+      if (st.freight.length) hint = '可购车或在体素货场释放班列';
+      else if (st.lines.length) hint = '可购车或从固定线路释放列车';
     }
     var b = STAGES[stage];
     return { stage:stage, step:b.step, title:b.title, hint:hint || b.hint,
@@ -250,6 +255,19 @@
     });
     return result.join('<br>');
   }
+  function factorySummary(id) {
+    var y = G.industry.yard(id), labels = [];
+    y.buildings.forEach(function (b) {
+      var c = N.facilities[b.type];
+      if (!c.output) return;
+      labels.push(c.name + ' · ' + (b.paused ? '停产' : b.last ? '上月产出 ' + b.last + ' 件' : G.industry.shortage(id,b) || '待加工'));
+    });
+    var products = Object.keys(y.bins).filter(function (k) { return N.products[k] && y.bins[k]; });
+    if (products.length) labels.push('可出售 · ' + products.map(function (k) {
+      return N.products[k].name + ' ×' + y.bins[k];
+    }).join('、'));
+    return labels.length ? '<div class="sc-label">' + esc(labels.join(' / ')) + '</div>' : '';
+  }
   function renderCard() {
     if (!selectedCity) return;
     var s = G.station(selectedCity), st = G.state, a = G.actor(s.owner);
@@ -260,6 +278,7 @@
       '<div class="sc-row">' + teamName(s.owner) + (a && a.home === s.id ? ' · 基地' : '') + '</div>' +
       stationFees(s) + '<div class="sc-row">' + cargoIcon(s.produce) + esc(N.cargo[s.produce].name) +
       ' ' + s.stock + '/' + s.stockCap + ' · 月产 ' + s.rate + '</div>' +
+      (st.cities.indexOf(s.id) >= 0 ? factorySummary(s.id) + '<button class="mini sc-order" data-open-yard="' + s.id + '">▦ 进入体素货场</button>' : '') +
       s.demands.map(function (d) {
         return '<button class="mini sc-order" data-order="' + d.id + '"' + (st.finished ? ' disabled' : '') + '>接单 · ' +
           esc(N.cargo[d.cargo].name) + ' ×' + d.qty + '　+' + num(d.reward) + '</button>';
@@ -529,7 +548,8 @@
       return '<div class="fleet-item' + (following ? ' sel' : '') + '" data-follow="' + t.id + '" title="点击跟随列车">' +
         trainIcon(st.train) + '<div class="name">' + esc(loco ? loco.name : t.id) +
         '<span class="sub">' + t.stops.length + ' 站 · ' + t.km + ' km · ETA ' + t.etaMonth + ' 月</span></div>' +
-        '<button class="del" data-cancel="' + t.id + '" title="取消并丢弃货物">×</button></div>';
+        (t.industry ? '<button class="mini" data-open-yard="' + t.load[0].city + '">' + t.lineId + '</button>' :
+          '<button class="del" data-cancel="' + t.id + '" title="取消并丢弃货物">×</button>') + '</div>';
     }).join('') : '<span class="empty">暂无在途列车</span>';
   }
 
@@ -543,7 +563,8 @@
         '<div class="name">' + esc(s.name) + '<span class="sub">' +
         s.stock + '/' + s.stockCap + ' · 每月 +' + s.rate + (needs ? ' · 需 ' + esc(needs) : '') +
         '</span></div>' + tierBar(tier) + tierBadge(tier) +
-        (id === st.home ? '<span class="dim">基地</span>' : '') + '</div>';
+        (id === st.home ? '<span class="dim">基地</span>' : '') +
+        '<button class="mini" data-open-yard="' + id + '">货场</button></div>';
     }).join('');
   }
 
@@ -581,19 +602,16 @@
         '</span></div>' + tierBar(c.tier) + tierBadge(c.tier) + tradeButton(c) + '</div>';
     }).join('') : '<span class="empty">暂无线路相邻的可购买站点</span>';
 
-    var ti = G.trainIndex(st.train);
-    el('train-shop').innerHTML = N.trains.map(function (t, i) {
-      var cur = i === ti, old = i < ti, can = i > ti && st.cash >= t.price;
-      return '<div class="shop-item' + (cur ? ' owned' : '') + '">' + trainIcon(t.id) + '<div class="name">' + esc(t.name) +
-        '<span class="sub">' + t.haul + ' 节 / 列 · 速度 ×' + t.speed + (t.electricOnly ? ' · 需 12 个已解锁站点' : '') + '</span></div>' +
-        '<button class="buy" data-train="' + t.id + '"' + (cur || old || !can ? ' disabled' : '') + '>' +
-        (cur ? (st.fleet.length ? '当前等级' : '待购车') : (old ? '已淘汰' : num(t.price))) + '</button></div>';
-    }).join('');
-
-    el('facility-shop').innerHTML = G.facilityList().map(function (f) {
-      var can = f.enabled && st.cash >= f.price;
-      return '<div class="shop-item"><div class="name">' + esc(f.name) + '<span class="sub">' + esc(f.desc) + '</span></div>' +
-        '<button class="buy" data-facility="' + f.key + '"' + (can ? '' : ' disabled') + '>' + (f.enabled ? num(f.price) : '已满级') + '</button></div>';
+    // 购买车辆页只显示一个车型列表；当前车型行可购入，换代留给列车详情页
+    var f = G.facilityList().filter(function (x) { return x.key === 'locomotive'; })[0];
+    var ti = G.trainIndex(st.train), price = f ? f.price : 0;
+    el('train-buy-list').innerHTML = N.trains.map(function (t, i) {
+      var cur = i === ti, can = !st.finished && cur && st.cash >= price;
+      return '<div class="shop-item">' + trainIcon(t.id) + '<div class="name">' + esc(t.name) +
+        '<span class="sub">' + t.haul + ' 节 / 列 · 速度 ×' + t.speed +
+        (cur ? ' · 当前车型' : ' · 换代在列车详情中进行') + '</span></div>' +
+        '<button class="buy" data-locomotive="1"' + (can ? '' : ' disabled') + '>' +
+        (cur ? num(price) : '—') + '</button></div>';
     }).join('');
   }
 
@@ -670,7 +688,7 @@
   function renderServices(st) {
     if (st.finished) editor = null;
     el('service-shortcut').textContent = '固定线路 ' + st.lines.length;
-    el('service-count').textContent = st.lines.length + ' 条';
+    el('service-count').textContent = st.lines.length + ' 条' + (st.freight.length ? ' · 工业 ' + st.freight.length : '');
     el('service-list').innerHTML = st.lines.map(function (l) {
       var name = stationNames([l.from,l.to]);
       return '<div class="service"><div class="guide-top"><b>' + esc(l.id) + ' · ' + name + '</b>' +
@@ -682,6 +700,11 @@
         (st.finished ? '' : '<div class="line-buttons"><button class="mini" data-service="' + l.id +
           '" data-act="toggle">' + (l.paused ? '恢复发车' : '暂停发车') + '</button><button class="mini" data-service="' +
           l.id + '" data-act="remove">解散并释放列车</button></div>') + '</div>';
+    }).join('') + st.freight.map(function (f) {
+      return '<div class="service"><div class="guide-top"><b>' + f.id + ' · ' + stationNames(f.loads.map(function (l) {
+        return l.from;
+      }).concat(f.to)) + '</b><button class="mini" data-open-yard="' + f.to + '">货场</button></div>' +
+        '<div>工业班列 · ' + esc(f.status) + ' · ' + f.runs + ' 趟</div></div>';
     }).join('') || '<div class="dim">把空闲列车分配给固定货源和目的站，每月自动运输。也可从单笔派车计划创建线路。</div>';
     lineEditor(st);
   }
@@ -739,7 +762,7 @@
       st.ledgers.slice().reverse().map(function (x) {
         return '<option value="' + x.month + '"' + (x === L ? ' selected' : '') + '>第 ' + x.month + ' 月 · ' + fmt(x.total) + '</option>';
       }).join('') + '</select></div>' +
-      row('交付收入',L.gross) + row('发车费用',-L.dispatch) + row('过路费和分成',-L.rent) +
+      row('交付收入',L.gross-L.sales) + (L.sales ? row('工业品销售',L.sales) : '') + row('发车费用',-L.dispatch) + row('过路费和分成',-L.rent) +
       row('站点和列车维护',-L.maintain) + '<div class="sep"></div>' + row('经营净利',L.total) +
       '<div class="hl">资金变动</div>' + row('建设、购车与交易净额',L.capital) + row('现金净变动',L.change) +
       '<div class="dim">月初 ' + num(L.opening) + ' → 月末 ' + num(L.closing) + '</div>' +
@@ -748,12 +771,63 @@
     el('ledger').innerHTML = html;
   }
 
+  // 状态与车厢货物直接取 GameMap 的行程时间线：装货/在途/到站卸货三段
+  function tripStage(t, tl) {
+    var byCargo = {}, stage = '在途', at = '';
+    var cars = tl.cars;
+    if (t.industry) {
+      cars = [];
+      t.load.forEach(function (l) {
+        var travel = tl.progress * t.route.km;
+        if (travel < t.route.stopKm[l.pickup] || travel >= t.route.stopKm[l.dropIndex]) return;
+        for (var i = 0; i < l.units; i++) cars.push(l.cargo);
+      });
+      if (tl.phase === 'loading') cars = cars.slice(0,tl.cars.length);
+    }
+    cars.forEach(function (c) { byCargo[c] = (byCargo[c] || 0) + 1; });
+    var from = t.stops[0], to = t.stops[t.stops.length - 1];
+    if (tl.phase === 'loading') { stage = '装货'; at = G.station(from).name; }
+    else if (tl.phase === 'moving') {
+      var next = 1, km = tl.progress * t.route.km;
+      while (next < t.stops.length - 1 && km >= t.route.stopKm[next]) next++;
+      stage = '开往'; at = G.station(t.stops[next]).name;
+    }
+    else if (tl.phase === 'unloading') { stage = t.industry ? '返站' : '卸货'; at = G.station(to).name; }
+    else if (tl.phase === 'done') { stage = '已到达'; at = G.station(to).name; }
+    return { cargoByCar:cars, byCargo:byCargo, stage:stage, at:at,
+      loaded:cars.length, progress:tl.progress, overall:tl.overall };
+  }
+  function carsHtml(s, haul) {
+    var out = '';
+    for (var k = 0; k < haul; k++) {
+      var c = s.cargoByCar[k];
+      out += '<span class="car' + (c ? '' : ' empty') + '" title="' +
+        (c ? esc((N.cargo[c] || N.products[c]).name) + ' ×1' : '空车厢') + '">' + (c ? cargoIcon(c) : '') + '</span>';
+    }
+    return out + '<b class="car-count">' + s.loaded + '/' + haul + '</b>';
+  }
+  function stateHtml(s) {
+    var cls = s.stage === '装货' ? 'loading' : (s.stage === '卸货' ? 'unloading' : '');
+    var extra = Object.keys(s.byCargo).map(function (c) {
+      return esc((N.cargo[c] || N.products[c]).name) + '×' + s.byCargo[c];
+    }).join(' ');
+    return '<span class="' + cls + '">' + s.stage + (s.at ? ' · ' + esc(s.at) : '') + '</span>' +
+      (extra ? '<span class="cargo-sum">' + extra + '</span>' : '');
+  }
+  function visualOf(t) {
+    var tl = global.GameMap.tripVisual ? global.GameMap.tripVisual(t.id) : null;
+    return tl || { phase:'moving', progress:t.progress, overall:t.progress, cars:[], total:0, ratio:0 };
+  }
+
   function renderTimeline(st) {
     var completed = st.ledger ? st.ledger.completed : [];
     el('timeline-rows').innerHTML = st.trips.length ? st.trips.map(function (t) {
-      var loco = G.fleetById(t.trainId), pct = Math.round(t.progress * 100);
-      return '<div class="tr" data-trip="' + t.id + '" title="' + stationNames(t.stops) + '">' + trainIcon(st.train) + '<div class="lbl">' +
-        esc((loco ? loco.name : t.id) + ' · ' + t.stops.length + ' 站 / ETA ' + t.etaMonth + ' 月') + '</div>' +
+      var loco = G.fleetById(t.trainId), tl = visualOf(t), pct = Math.round(tl.overall * 100);
+      var s = tripStage(t, tl), haul = G.train(st.train).haul;
+      return '<div class="tr" data-trip="' + t.id + '" title="' + stationNames(t.stops) + '">' + trainIcon(st.train) +
+        '<div class="lbl">' + esc((loco ? loco.name : t.id) + ' · ' + t.stops.length + ' 站 / ETA ' + t.etaMonth + ' 月') + '</div>' +
+        '<div class="cars">' + carsHtml(s, haul) + '</div>' +
+        '<div class="state">' + stateHtml(s) + '</div>' +
         '<div class="bar"><div class="fill" style="width:' + pct + '%"></div><div class="tick" style="left:' + pct + '%"></div></div>' +
         '<div class="val">' + pct + '%</div></div>';
     }).join('') : completed.length ? '' : '<span class="focus-guide" data-focus-target="#demand-board">暂无在途列车 · 看需求 ↑</span>';
@@ -771,11 +845,17 @@
     var rows = document.querySelectorAll('#timeline-rows .tr');
     st.trips.forEach(function (t) {
       for (var j = 0; j < rows.length; j++) {
-        if (rows[j].getAttribute('data-trip') !== t.id) continue;
-        var pct = Math.round(t.progress * 100) + '%';
-        rows[j].querySelector('.tick').style.left = pct;
-        rows[j].querySelector('.fill').style.width = pct;
-        rows[j].querySelector('.val').textContent = pct;
+        var row = rows[j];
+        if (row.getAttribute('data-trip') !== t.id) continue;
+        var tl = visualOf(t), pct = Math.round(tl.overall * 100) + '%';
+        row.querySelector('.tick').style.left = pct;
+        row.querySelector('.fill').style.width = pct;
+        row.querySelector('.val').textContent = pct;
+        var s = tripStage(t, tl), haul = G.train(st.train).haul;
+        var cars = row.querySelector('.cars'), chtml = carsHtml(s, haul);
+        if (cars.innerHTML !== chtml) cars.innerHTML = chtml;
+        var state = row.querySelector('.state'), shtml = stateHtml(s);
+        if (state.innerHTML !== shtml) state.innerHTML = shtml;
       }
     });
   }
@@ -832,7 +912,7 @@
     if (lastMonth !== null && st.month !== lastMonth && st.ledger) {
       var L = st.ledger;
       var deliveries = L.items.filter(function (x) { return x.type === 'delivery'; }).length;
-      el('fb-last').textContent = '上月净利 ' + fmt(L.total) + ' · 交付 ' + deliveries + ' 笔 · 维护 ' + num(L.maintain);
+      el('fb-last').textContent = '上月净利 ' + fmt(L.total) + (L.sales ? ' · 工业销售 ' + num(L.sales) : ' · 交付 ' + deliveries + ' 笔') + ' · 维护 ' + num(L.maintain);
       tempLedger = true;
     }
     renderStats(st); renderDemandBoard(st); renderDispatch(st, e);
@@ -925,10 +1005,11 @@
       el('fleet-toggle').textContent = '在途 ' + G.state.trips.length + ' 列 · 管理 ' + (fleetOpen ? '⌃' : '⌄');
     };
     el('reset').onclick = function () {
-      if (!global.confirm('重置会清空当前进度并回到第 1 月，确定继续？')) return;
+      if (!global.confirm('重置会清空全部进度并回到基地选择页，确定继续？')) return;
       if (autoTimer) { clearInterval(autoTimer); autoTimer = null; el('auto').textContent = '自动运行'; el('auto').classList.remove('running'); }
       showStationCard(null); el('ranking-close').click();
-      G.reset(); hideStationTip(); resetPanels(); toast('已重置到第 1 月');
+      G.clear(); hideStationTip(); resetPanels(); activeGame = null;
+      if (global.Tutorial && global.Tutorial.resetToStart) global.Tutorial.resetToStart();
     };
     el('auto').onclick = function () {
       if (autoTimer) {
@@ -984,14 +1065,9 @@
         switchTab(box.getAttribute('data-tabs'), b.getAttribute('data-tab'));
       };
     });
-    el('upgrade-toggle').onclick = function () {
-      var s = el('train-shop');
-      s.classList.toggle('hidden');
-      el('upgrade-toggle').textContent = '车型换代 ' + (s.classList.contains('hidden') ? '⌄' : '⌃');
-    };
     el('owned-fleet-list').onclick = function (e) {
       var buy = e.target.closest('[data-buy-tab]');
-      if (buy) { switchTab('fleet', 'buy'); pulse('#facility-shop'); return; }
+      if (buy) { switchTab('fleet', 'buy'); pulse('#train-buy-list'); return; }
       var f = e.target.closest('[data-follow]');
       if (f && f.getAttribute('data-follow') && global.GameMap.followTrip) {
         global.GameMap.followTrip(f.getAttribute('data-follow'));
@@ -1002,11 +1078,9 @@
       var id = b.getAttribute('data-station-id');
       showStationCard(id,true);
     };
-    el('train-shop').onclick = function (e) {
-      var b = e.target.closest('[data-train]'); if (b) G.buyTrain(b.getAttribute('data-train'));
-    };
-    el('facility-shop').onclick = function (e) {
-      var b = e.target.closest('[data-facility]'); if (b) G.buyFacility(b.getAttribute('data-facility'));
+    el('train-buy-list').onclick = function (e) {
+      var b = e.target.closest('[data-locomotive]');
+      if (b) G.buyFacility('locomotive');
     };
     el('zoom-in').onclick = function () { global.GameMap.zoomBy(1.25); };
     el('zoom-out').onclick = function () { global.GameMap.zoomBy(1 / 1.25); };
@@ -1038,6 +1112,7 @@
     });
     // 快捷键
     document.addEventListener('keydown', function (e) {
+      if (!el('yard').classList.contains('hidden')) return;
       var ae = document.activeElement || {};
       var tag = (ae.tagName || '').toLowerCase();
       var blocked = tag === 'input' || tag === 'select' || tag === 'textarea' || tag === 'button' ||

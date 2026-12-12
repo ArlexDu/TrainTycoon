@@ -7,6 +7,7 @@ await import('../data/network.js');
 await import('../src/rail.js');
 await import('../src/territory.js');
 await import('../src/operations.js');
+await import('../src/industry.js');
 await import('../src/game.js');
 const N = window.NETWORK, G = window.Game;
 const read = file => JSON.parse(readFileSync(new URL('../data/national/' + file, import.meta.url)));

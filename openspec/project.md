@@ -10,8 +10,8 @@
 - 数据：`data/network.js`（`window.NETWORK`）、`data/national/index.json`、`data/national/network.json`。
 
 ## Global Singletons & Load Order
-`NETWORK` → `src/rail.js`、`src/territory.js`、`src/operations.js`（挂载到 `NETWORK`）→ `Game`（`src/game.js`，经营核心 + `onChange/emit` 观察者）→ `GameMap`（`src/map.js`）→ `UI`（`src/ui.js`）→ `Tutorial`（`src/tutorial.js`）。
-`UI.renderAll` 与 `Tutorial.checkProgress` 订阅 `Game.onChange`；状态在 `Game.init(base)` 后才创建。
+`NETWORK` → `src/rail.js`、`src/territory.js`、`src/operations.js`、`src/industry.js`（挂载到 `NETWORK`）→ `Game`（`src/game.js`，经营核心 + `onChange/emit` 观察者）→ `GameMap`（`src/map.js`）→ `UI`（`src/ui.js`）→ `Tutorial`（`src/tutorial.js`）。
+`src/voxel-yard.js` 和 `src/yard.js` 在教学模块之后加载。货场、`UI.renderAll` 和 `Tutorial.checkProgress` 订阅 `Game.onChange`；状态在 `Game.init(base)` 后才创建。
 
 ## Domain Conventions
 - 时间刻度为「月」，`Game.advance()` 推进一月；`UI` 的自动运行每 1600ms 调一次。
@@ -24,10 +24,15 @@
 - `state.suggestion` 用建设成本搜索可达货源，比较至多八处候选。地图黄虚线标出逐站扩张路径。单趟收益按当前订单、运力和归属估算，不含建设投资、维护费和未来变动。
 - 首单教学随实际建站、通车、购车、接单、发车和交付状态更新，允许跳过和中途重开。首单优先推荐能尽早通车的邻站。`state.orderHints` 按单笔运输预估我方需求和选中的对手需求，需求板优先显示可发车订单。首单可选拼单 `state.extraLoad` 需保证不降低首单装运量、能按时交付且单趟收益提高，玩家确认后才加入派车计划。
 - `state.lines` 中的固定线路独占分配的列车。推进时先补库存，再匹配未被手动草稿占用的真实需求，扣除在途数量，检查交期、区间容量和单趟利润。每月用同一套派车与交付逻辑结算。暂停保留列车，解散释放列车。线路净利扣除配车维护，站点维护只在公司账本统计。
-- `state.ledger` 逐笔汇总经营与投资现金流，`state.ledgers` 保存本局逐月账本。经营净利等于交付收入扣除发车费、过路费、分成和维护。建站、买车和站点交易单列。月末现金等于月初现金加经营净利和投资净额。
+- `state.ledger` 逐笔汇总经营与投资现金流，`state.ledgers` 保存本局逐月账本。经营净利等于交付收入和工业品销售额扣除发车费、过路费、分成和维护。建站、买车、货场投资和站点交易单列。月末现金等于月初现金加经营净利和投资净额。
+- 每座已通车的我方车站有一块 8 × 8 货场。`state.yards` 按站记录建筑和库存。原产货物使用站点原有库存，调入和成品占用货场仓容。建筑投资按八成计入净资产。站点被买断后保留仓库，赎回后恢复经营。
+- `state.freight` 记录工业班列，与普通派车及固定线路共用列车、轨道和现金。每月补充库存并处理商业线路后调度工业班列。发车锁定本次各站物料与装卸额度，跨月货物预留仓位，按实际停靠里程入库或外销，返站后释放在途状态。单次班列返站后暂停，解散才释放车辆。
+- 工厂按建造顺序在交付后消耗原料，每条配方产出一件成品。共边起重机最多增加一次产能。成品可按八折当地出售、送往其他站加工或按原价外销。续运只带发车时已有的一件成品。成品独立存放在 `NETWORK.products`，不参与普通需求抽取。
+- 普通开局的第一阶段完成首单运输后，主按钮进入第二阶段工厂教学。复用本局车站、列车和资金，返回地图可继续教学，首次销售成品并收到货款后完成。玩家可以跳过教学，也可随时从底栏进入货场。`?base=east&yard=1` 等全国路网就绪后直接打开镇江的货场。配方预览与普通订单共用按建设费寻路的货源搜索，每次只允许开工一个当前可购邻站。建厂、自动加工和出售分开结算。发货站的 `receipts` 按货种显示最近一次实际回款，外销收入只在收货站计一次。
+- `?industry=1` 等待全国路网就绪后，按普通经营规则重放齐齐哈尔前六个月，在榆树屯开始工业试玩。普通基地通过底栏或车站详情进入货场。货场以 CSS 立体积木显示最近一次装卸、建筑与库存，实际运输和结算仍以游戏月份为准。
 - 开局可选择标准、近邻、激烈，调试参数分别为 `?base=north&difficulty=standard`、`close`、`intense`。目标起步间距分别约 1,500、600、230 公里，近距离局优先从同一铁路连通分量选站。
 - AI 每月最多执行两项预告交易。第 8 月起优先为接近玩家的线路预留预算。AI 可以买断相邻站点，会给玩家保留最后一座站。AI 经营净收入按领地月产量总和 × 25 计算，每月上限 1,250。地图上的对手车点只展示路线。
-- 第 60 月或任一方控制 60 座枢纽的当月结算后结束，按净资产、站点数、累计利润排名。运行 `node scripts/test-rail.mjs`、`node scripts/test-territory.mjs` 和 `node scripts/test-operations.mjs` 验证。
+- 第 60 月或任一方控制 60 座枢纽的当月结算后结束，按净资产、站点数、累计利润排名。运行 `node scripts/test-rail.mjs`、`node scripts/test-territory.mjs`、`node scripts/test-operations.mjs` 和 `node scripts/test-industry.mjs` 验证。
 - 渲染层只读状态，`Game.emit()` 触发被动刷新。
 
 ## Authoritative Design Docs

@@ -141,16 +141,25 @@ input[type=range]{width:100%;margin:0 0 12px;accent-color:var(--accent);height:1
 .ledger .sep{border-top:1px dashed var(--line);margin:4px 0}
 .ledger .hl{color:var(--accent)}
 
-.timeline{flex:none;height:154px;background:var(--bg2);border-top:3px solid var(--line);padding:8px 16px;display:flex;flex-direction:column}
+.timeline{flex:none;height:190px;background:var(--bg2);border-top:3px solid var(--line);padding:8px 16px;display:flex;flex-direction:column}
 .timeline-head{display:flex;justify-content:space-between;font-size:11px;font-weight:bold;margin-bottom:6px}
 .timeline-rows{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:4px}
 .timeline-rows::-webkit-scrollbar{width:6px}
 .timeline-rows::-webkit-scrollbar-thumb{background:var(--line)}
-.tr{display:flex;align-items:center;gap:8px;font-size:10px;height:16px;flex:none;cursor:pointer}
+.tr{display:flex;align-items:center;gap:8px;font-size:10px;height:30px;flex:none;cursor:pointer}
 .tr:hover .lbl,.tr.sel .lbl{color:var(--ink)}
 .tr.sel .lbl{font-weight:bold}
 .tr.sel .bar{border-color:var(--accent)}
-.tr .lbl{width:190px;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:none}
+.tr .lbl{width:150px;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:none}
+.tr .cars{display:flex;align-items:center;gap:2px;flex:none;max-width:180px;overflow:hidden}
+.tr .car{width:16px;height:16px;border:1px solid var(--line);background:var(--bg);display:inline-flex;align-items:center;justify-content:center;flex:none}
+.tr .car.empty{background:#16222e;border-style:dashed}
+.tr .car .cargo-icon{width:14px;height:14px;border:none}
+.tr .car-count{color:var(--accent2);font-size:10px;margin-left:3px;white-space:nowrap}
+.tr .state{width:130px;display:flex;flex-direction:column;line-height:1.3;flex:none;color:var(--dim);overflow:hidden}
+.tr .state .loading{color:var(--accent)}
+.tr .state .unloading{color:var(--accent2)}
+.tr .state .cargo-sum{color:var(--dim);font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tr .bar{flex:1;height:10px;background:var(--bg);border:1px solid var(--line);position:relative}
 .tr .fill{position:absolute;left:0;top:0;bottom:0;background:repeating-linear-gradient(90deg,var(--accent2) 0 4px,#1d3a48 4px 6px)}
 .tr .tick{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--accent)}
@@ -270,7 +279,7 @@ input[type=range]{width:100%;margin:0 0 12px;accent-color:var(--accent);height:1
 .shop-item .sub .cargo-icon{width:12px;height:12px;vertical-align:-3px;margin-right:2px}
 #train-choice .train-icon{margin-right:3px;vertical-align:-5px}
 .station-detail .sc-row .cargo-icon{margin-right:5px}
-.tr .train-icon{width:22px;height:16px;margin-right:0}
+.tr .train-icon{width:30px;height:22px;margin-right:0}
 
 /* 鼠标旁站点信息浮层 */
 .station-tip{position:fixed;z-index:60;width:226px;background:var(--panel);border:2px solid var(--accent);box-shadow:var(--shadow);padding:9px;font-size:11px;pointer-events:none;line-height:1.6}

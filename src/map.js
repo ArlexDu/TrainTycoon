@@ -164,65 +164,67 @@
   function positionOn(trip, progress) {
     if (!trip.route) return null;
     var point = N.railPosition(trip.route, progress), pixel = project(point[0], point[1]);
-    // 用相邻一米的轨道位置确定车头方向，到终点时从后方取样。
-    var step = progress < 0.5 ? 1 : -1;
-    var ref = N.railPosition(trip.route, progress + step * 0.001 / trip.route.km);
-    var q = project(ref[0], ref[1]);
-    return { x:pixel.x, y:pixel.y, lon:point[0], lat:point[1],
-      dx:step * (q.x - pixel.x), dy:step * (q.y - pixel.y) };
+    return { x:pixel.x, y:pixel.y, lon:point[0], lat:point[1] };
   }
-  // 表现层视觉进度：发车后沿真实线路平滑走行；月度交付仍由 Game.advance() 的 trip.progress 决定
-  var tripBorn = new WeakMap(), TRIP_MS = 9000;
-  function visualProgress(trip, now) {
-    if (!tripBorn.has(trip)) tripBorn.set(trip, now);
-    return Math.max(0, Math.min(1, (now - tripBorn.get(trip)) / TRIP_MS));
+  // 表现层行程时间线（不改月度结算）：出发前装货 → 在途 → 到站卸货 → 完成
+  // 装卸按货种计费，单位为「秒 / 节车厢」，逐节装卸时数字随之变化
+  var HANDLE_SEC = { cotton:1, coal:1.5, grain:1.2, ore:1.4, electronics:0.8 };
+  var MOVE_SEC = 9;
+  var tripPlanCache = new WeakMap();
+  function planFor(trip) {
+    if (tripPlanCache.has(trip)) return tripPlanCache.get(trip);
+    var cars = [], sec = 0;
+    trip.load.forEach(function (l) {
+      var per = HANDLE_SEC[l.cargo] || 1;
+      for (var q = 0; q < l.units; q++) { cars.push(l.cargo); sec += per; }
+    });
+    var plan = { cars:cars, handleSec:sec, born:null };
+    tripPlanCache.set(trip, plan);
+    return plan;
   }
-  function drawLoco(tr, sel) {
-    var c = tr.color;
-    ctx.fillStyle = 'rgba(4,10,18,.55)'; ctx.fillRect(-1, -3, 17, 12);
-    ctx.fillStyle = c; ctx.fillRect(-2, -5, 14, 10);
-    ctx.fillStyle = shade(c, 55); ctx.fillRect(6, -6, 6, 8); ctx.fillRect(-2, -5, 14, 2);
-    ctx.fillStyle = shade(c, -65); ctx.fillRect(-2, 4, 14, 2); ctx.fillRect(11, -5, 1, 9);
-    ctx.fillStyle = '#d8f5ee'; ctx.fillRect(8, -4, 3, 3);
-    ctx.fillStyle = shade(c, -80); ctx.fillRect(0, -8, 3, 3);
-    if (tr.electricOnly) { ctx.fillStyle = '#d8f5ee'; ctx.fillRect(1, -9, 7, 1); ctx.fillRect(4, -8, 1, 2); }
-    ctx.fillStyle = '#1a2738'; ctx.fillRect(-1, 5, 3, 2); ctx.fillRect(8, 5, 3, 2);
-    ctx.fillStyle = '#ffe9a8'; ctx.fillRect(12, -1, 2, 2);
-    if (sel) { ctx.strokeStyle = '#f2e6c9'; ctx.lineWidth = 1; ctx.strokeRect(-3.5, -10.5, 19, 19); }
+  function handledCars(plan, sec) {
+    var acc = 0, n = 0;
+    for (var i = 0; i < plan.cars.length; i++) {
+      acc += HANDLE_SEC[plan.cars[i]] || 1;
+      if (acc <= sec + 1e-6) n++;
+    }
+    return n;
   }
-  function drawCar(cvox, x, sel) {
-    ctx.fillStyle = 'rgba(4,10,18,.55)'; ctx.fillRect(x + 1, -2, 12, 11);
-    ctx.fillStyle = cvox.dark; ctx.fillRect(x, -4, 12, 9);
-    ctx.fillStyle = cvox.base; ctx.fillRect(x, -4, 11, 7);
-    ctx.fillStyle = cvox.light; ctx.fillRect(x, -4, 11, 2); ctx.fillRect(x, -4, 2, 7);
-    ctx.fillStyle = cvox.light; ctx.fillRect(x + 3, -2, 3, 3); ctx.fillRect(x + 7, -2, 3, 2);
-    ctx.fillStyle = cvox.dark; ctx.fillRect(x + 3, 2, 9, 1);
-    ctx.fillStyle = '#1a2738'; ctx.fillRect(x + 1, 5, 2, 2); ctx.fillRect(x + 8, 5, 2, 2);
-    if (sel) { ctx.strokeStyle = '#f2e6c9'; ctx.lineWidth = 1; ctx.strokeRect(x - .5, -5.5, 13, 12); }
+  function tripTimeline(trip, now) {
+    var p = planFor(trip);
+    if (p.born === null) p.born = now;
+    var age = Math.max(0, now - p.born) / 1000;
+    var h = p.handleSec, moveEnd = h + MOVE_SEC, doneSec = moveEnd + h;
+    var overall = Math.min(1, age / (doneSec || 1));
+    if (age < h) {
+      var n = handledCars(p, age);
+      return { phase:'loading', progress:0, overall:overall,
+        cars:p.cars.slice(0, n), total:p.cars.length, ratio:age / (h || 1) };
+    }
+    if (age < moveEnd) {
+      return { phase:'moving', progress:(age - h) / MOVE_SEC, overall:overall,
+        cars:p.cars.slice(), total:p.cars.length, ratio:0 };
+    }
+    if (age < doneSec) {
+      var left = p.cars.length - handledCars(p, age - moveEnd);
+      return { phase:'unloading', progress:1, overall:overall,
+        cars:p.cars.slice(0, left), total:p.cars.length, ratio:(age - moveEnd) / (h || 1) };
+    }
+    return { phase:'done', progress:1, overall:1, cars:[], total:p.cars.length, ratio:1 };
   }
+  function visualProgress(trip, now) { return tripTimeline(trip, now).progress; }
+  // 地图上的列车缩为一个点（与站点圆点同一套像素表现），选中时加方框
   function trains(st, now) {
     trainPos = [];
-    var tr = G.train(st.train), step = 12;
+    var dots = [];
     st.trips.forEach(function (trip) {
       var v = visualProgress(trip, now);
       var pos = positionOn(trip, v);
       if (!pos) return;
       trainPos.push({ id:trip.id, x:pos.x, y:pos.y });
-      var sel = followTripId === trip.id;
-      var cargoByCar = [];
-      trip.load.forEach(function (l) {
-        for (var q = 0; q < l.units; q++) cargoByCar.push(l.cargo);
-      });
-      ctx.save();
-      ctx.translate(Math.round(pos.x), Math.round(pos.y));
-      ctx.rotate(Math.atan2(pos.dy, pos.dx));
-      drawLoco(tr, sel);
-      for (var k = 1; k <= tr.haul; k++) {
-        drawCar(CARGO_VOX[cargoByCar[k - 1]] || CARGO_VOX.coal, -step * k - 4, sel);
-      }
-      ctx.restore();
+      dots.push({ type:'Feature', geometry:{ type:'Point', coordinates:[pos.lon, pos.lat] },
+        properties:{ sel:followTripId === trip.id } });
     });
-    var dots = [];
     if (servicePlan && servicePlan.start) {
       var progress = (now-servicePlan.start) / 5500;
       if (progress >= 0 && progress <= 1) {
@@ -239,6 +241,13 @@
     });
     var src = map.getSource('train-pts');
     if (src) src.setData(collection(dots));
+  }
+  // 底部节拍条读取同一份视觉进度（只读，不改 Game.state）
+  function tripVisual(id) {
+    var st = G.state;
+    if (!st) return null;
+    var trip = st.trips.filter(function (t) { return t.id === id; })[0];
+    return trip ? tripTimeline(trip, global.performance.now()) : null;
   }
 
   function pickStation(m) {
@@ -696,7 +705,7 @@
       filterMode = mode || 'all'; filterCargo = cargo || ''; territoryDirty = true;
       if (G.state) draw(global.performance.now());
     },
-    focusHome:focusHome, focusStation:focusStation, highlightCity:highlightCity, followTrip:followTrip,
+    focusHome:focusHome, focusStation:focusStation, highlightCity:highlightCity, followTrip:followTrip, tripVisual:tripVisual,
     get followingTrip() { return followTripId; }
   };
 })(window);

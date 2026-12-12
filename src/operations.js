@@ -19,11 +19,8 @@
     }
 
     // 用建设费作边权，从所有可开工的邻站同时搜索，正在建设的第一段已付款。
-    function suggest(d,now,current) {
-      if (!d || st.finished || !N.rail || !outstanding(d)) return null;
-      var single = {orderIds:[d.id],stops:[]};
-      if (current && current.profit > 0 && now.owner === 'player') return null;
-      var queue = [], best = {}, found = [], examined = 0;
+    function expansionSources(cargo,city,limit) {
+      var queue = [], best = {}, found = [];
       function push(id,path,price,paid) {
         if (best[id] !== undefined && best[id] <= price) return;
         best[id] = price;
@@ -37,21 +34,12 @@
         if (c.type === 'buy') push(c.id,[c.fromId],c.price,0);
       });
       // 只比较建设成本最低的几处货源，每个预估均按实际轨道里程与车厢数计算。
-      while (queue.length && examined < 8) {
+      while (queue.length && found.length < limit) {
         queue.sort(function (a,b) { return b.price-a.price || (a.id < b.id ? 1 : -1); });
         var x = queue.pop(), s = G.station(x.id);
         if (best[x.id] !== x.price) continue;
-        if (s.produce === d.cargo && s.stock && N.rail.connected(s.id,d.city)) {
-          examined++;
-          var e = rules.plan(single,s,true);
-          if (e.route && (!current || (e.route.km < current.route.km && e.profit > current.profit))) {
-            x.profit = e.profit; x.km = e.km; x.units = e.units;
-            x.arrival = st.month + x.path.length - 1 + e.etaMonth - 1;
-            x.late = x.arrival > d.due || x.arrival > st.monthLimit;
-            x.orderId = d.id; x.cargo = d.cargo;
-            x.before = current ? current.profit : null;
-            found.push(x);
-          }
+        if (s.produce === cargo && s.stock && N.rail.connected(s.id,city)) {
+          found.push(x);
           continue;
         }
         s.neighbors.forEach(function (idx) {
@@ -60,6 +48,22 @@
           push(to.id,x.path,x.price + rules.cityPrice(s.neighborKm[to.id],'player',to.tier),x.paid);
         });
       }
+      return found;
+    }
+    function suggest(d,now,current) {
+      if (!d || st.finished || !N.rail || !outstanding(d)) return null;
+      var single = {orderIds:[d.id],stops:[]};
+      if (current && current.profit > 0 && now.owner === 'player') return null;
+      var found = expansionSources(d.cargo,d.city,8).filter(function (x) {
+        var e = rules.plan(single,G.station(x.id),true);
+        if (!e.route || (current && (e.route.km >= current.route.km || e.profit <= current.profit))) return false;
+        x.profit = e.profit; x.km = e.km; x.units = e.units;
+        x.arrival = st.month + x.path.length - 1 + e.etaMonth - 1;
+        x.late = x.arrival > d.due || x.arrival > st.monthLimit;
+        x.orderId = d.id; x.cargo = d.cargo;
+        x.before = current ? current.profit : null;
+        return true;
+      });
       found.sort(function (a,b) {
         return Number(a.late)-Number(b.late) || Number(a.profit <= 0)-Number(b.profit <= 0) ||
           (d.id === 'D1' ? a.path.length-b.path.length : 0) ||
@@ -215,19 +219,20 @@
         totals[x.type] = (totals[x.type] || 0) + x.value;
         if (x.type !== 'capital') total += x.value;
       });
-      st.lines.forEach(function (line) {
+      st.lines.concat(st.freight).forEach(function (line) {
         line.last = journal.reduce(function (sum,x) { return sum + (x.lineId === line.id ? x.value : 0); },
-          -line.trainIds.length * unit);
-        line.profit += line.last;
+          -(line.trainIds ? line.trainIds.length : 1) * unit);
+        line.profit = (line.profit || 0) + line.last;
       });
       st.profit += total;
-      var ledger = {month:st.month,items:journal,gross:totals.delivery || 0,total:total,
+      var ledger = {month:st.month,items:journal,gross:(totals.delivery || 0)+(totals.sale || 0),sales:totals.sale || 0,total:total,
         maintain:maintain,dispatch:Math.abs(totals.dispatch || 0),rent:Math.abs((totals.toll || 0)+(totals.share || 0)),
         capital:totals.capital || 0,opening:opening,closing:st.cash,change:st.cash-opening};
       journal = []; opening = st.cash;
       return ledger;
     }
     return {refreshOrders:refreshOrders,outstanding:outstanding,available:available,saveLine:saveLine,manageLine:manageLine,
+      expansionSource:function (cargo,city) { return expansionSources(cargo,city,1)[0] || null; },
       runLines:runLines,items:function () { return journal; },record:record,invest:invest,closeMonth:closeMonth};
   };
 })(window);

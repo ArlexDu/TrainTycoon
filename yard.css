@@ -1,0 +1,134 @@
+/* 货场的平面操作界面与可旋转积木。 */
+#yard-demo,#open-yard{color:var(--accent);border-color:#9b713a}
+#yard-demo:disabled{opacity:.45}
+.yard-cube{display:inline-block;width:13px;height:13px;vertical-align:-2px;margin-right:5px;box-shadow:inset 2px 2px #ffffff70,inset -3px -3px #0004,1px 1px #060e18}
+#yard{position:fixed;inset:0;z-index:150;background:var(--bg);display:flex;flex-direction:column;line-height:1.55}
+#yard.hidden{display:none}
+#yard button,#yard select{color:var(--ink);background:var(--bg2);border:1px solid #3b5673;padding:7px 10px;font:inherit;font-size:12px;font-weight:bold;box-shadow:2px 2px #0b1422;cursor:pointer}
+#yard select{max-width:100%;min-width:0;text-overflow:ellipsis}
+#yard .yd-row>select{max-width:65%}
+#yard .yd-row>div>select{padding-inline:6px}
+#yard button:not(:disabled):hover,#yard select:hover{color:var(--accent);border-color:var(--accent)}
+#yard button:disabled{opacity:.48;cursor:default}
+#yard button.yd-gold{background:var(--accent);color:#1a2130;border-color:#ffd28d}
+#yard button.yd-gold:not(:disabled):hover{background:#ffbf5d;color:var(--bg)}
+#yard .yd-wide{width:100%;margin:8px 0 3px}
+#yard .yd-danger{color:#e5968a}
+#yard small{color:#9fb6cd;font-size:12px}
+#yd-head,#yd-view,#yd-status,#yd-dock,.yd-row,.yd-actions,.yd-shelf,.yd-event{display:flex;align-items:center;gap:10px}
+#yd-head{padding:13px 19px;background:var(--bg2);border-bottom:3px solid var(--line);gap:16px}
+#yd-head strong{color:var(--accent);font-size:17px}
+#yd-head select{font-size:14px;max-width:25vw}
+.yd-money{color:var(--accent);font-size:19px;font-weight:bold;margin-left:auto}
+.yd-money:before{content:'资金 ';color:#9fb6cd;font-size:12px}
+.yd-main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) clamp(360px,28vw,430px)}
+.yd-yard,.yd-panel{display:flex;flex-direction:column;min-height:0;min-width:0}
+.yd-yard{background:#101f31}
+.yd-panel{background:var(--bg2);border-left:3px solid var(--line)}
+#yd-view{padding:15px 20px 2px;gap:7px}
+#yd-view b{margin-right:auto;font-size:15px}
+#yd-view button{min-width:32px}
+#yd-stage{position:relative;min-height:0;flex:1;overflow:hidden;display:grid;place-items:center;container-type:size}
+#yd-status{color:#b3cadb;justify-content:center;gap:26px;padding:9px 10px 16px}
+#yd-location{color:var(--accent)}
+#yd-dock{padding:12px 18px;border-top:2px solid var(--line);background:var(--bg2);justify-content:space-between;min-height:64px}
+.yd-shelf,.yd-actions{flex-wrap:wrap;gap:6px}
+.yd-summary{white-space:nowrap;color:#b3cadb;font-size:12px}
+.yd-summary b{color:var(--ink);font-size:15px}
+#yd-tabs{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:2px solid var(--line)}
+#yd-tabs button{font-size:14px;background:var(--bg);box-shadow:none;border:0;border-bottom:3px solid transparent;padding:14px 0 11px;color:#9fb6cd}
+#yd-tabs .active{color:var(--accent);border-color:var(--accent);background:var(--panel)}
+#yd-side{overflow-y:auto;scrollbar-color:var(--line) var(--bg);padding:16px;flex:1}
+#yd-side h3{font-size:13px;color:#9fb6cd;margin:19px 0 10px}
+#yd-side b{font-size:14px}
+.yd-row{justify-content:space-between;gap:5px}
+.yd-row+.yd-row,.yd-actions,.yd-card+.yd-row{margin-top:9px}
+.yd-row>div{min-width:0}
+.yd-row small{white-space:nowrap}
+.yd-card{padding:12px 13px;background:var(--panel);border:1px solid var(--line);box-shadow:var(--shadow);margin:0 0 12px}
+.yd-row+.yd-card,.yd-note+.yd-card{margin-top:12px}
+.yd-card.chosen{border-color:#b48245}
+.yd-card.chosen>b,.yd-status{color:var(--accent)}
+.yd-unit{display:inline-block;color:var(--ink);white-space:nowrap}
+.yd-note{font-size:12px;color:#aec1d6;line-height:1.75;margin:7px 0}
+.yd-event{font-size:12px;padding:6px 0;border-bottom:1px solid var(--line)}
+#yd-alert:not(:empty){position:absolute;left:50%;top:76px;transform:translateX(-50%);color:var(--ink);background:var(--bg);border:2px solid var(--accent2);padding:10px 16px;box-shadow:var(--shadow);pointer-events:none;z-index:3}
+#yd-alert.err{border-color:var(--red)}
+.yd-board{display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);width:min(92cqw,92cqh);aspect-ratio:1;gap:3px;border:5px solid #55877d;box-shadow:var(--shadow)}
+#yard .yd-tile{background:#213748;padding:0;color:var(--dim);min-width:0;overflow:hidden;font-size:clamp(9px,1.7cqh,13px)}
+#yard .yd-tile.used{background:#4a6779;color:var(--ink)}
+#yard .yd-tile.fit{background:#257662;border-color:#68e6bf}
+#yard .yd-tile.bad{background:#934843;border-color:#f28872}
+.yv-world,.yv-group,.yv-box,.yv-box i{position:absolute;transform-style:preserve-3d;transform-origin:0 0;top:0;left:0}
+.yv-world{top:50%;left:50%;pointer-events:none}
+.yv-box i{width:var(--w);height:var(--d);background:var(--ink3d);transform:translateZ(var(--h))}
+.yv-box .yv-y{height:var(--h);transform:rotateX(90deg);background:color-mix(in srgb,var(--ink3d),#0d243b 19%)}
+.yv-south .yv-y{transform:translateY(var(--d)) rotateX(90deg)}
+.yv-box .yv-x{width:var(--h);transform:rotateY(-90deg);background:color-mix(in srgb,var(--ink3d),#0d223a 39%)}
+.yv-east .yv-x{transform:translateX(var(--w)) rotateY(-90deg)}
+.yv-building i{pointer-events:auto;cursor:pointer}
+.yv-building:hover i,.yv-building.selected i{box-shadow:inset 0 0 0 1px #ffde9370}
+.yv-arrival{animation:yd-entry 1.45s cubic-bezier(.21,.6,.28,1) both}
+.yv-steam{animation:yd-steam 2.6s ease-in-out infinite alternate}
+.yv-lift{animation:yd-hoist 1.85s 1.15s ease-in-out both}
+@keyframes yd-entry{from{translate:-650px 0 0}to{translate:0 0 0}}
+@keyframes yd-steam{to{translate:-16px 0 16px}}
+@keyframes yd-hoist{0%{translate:0 0 -16px}40%{translate:0 0 46px}85%,100%{translate:0 -45px -12px}}
+@media(prefers-reduced-motion:reduce){.yv-arrival,.yv-steam,.yv-lift{animation:none}}
+@media(max-width:970px){
+  #yd-head{gap:6px;padding:8px;flex-wrap:wrap}
+  #yd-head strong,.yd-money:before{display:none}
+  #yd-view,#yd-status,#yd-dock{padding:8px;gap:7px;flex-wrap:wrap}
+  #yd-view small{display:none}
+}
+@media(max-width:760px){
+  .yd-main{grid-template-columns:100%;grid-template-rows:48% 52%}
+  #yd-view b,.yd-summary,#yd-dock{display:none}
+  #yd-view,#yd-status{justify-content:center;font-size:11px}
+  #yd-view button,#yd-head button{padding:4px 6px}
+  .yd-panel{border:0;border-top:2px solid var(--line)}
+  #yd-tabs button{padding:7px 0}
+  #yd-side{padding:10px}
+}
+#tut-ledger{min-height:35px;white-space:nowrap}
+#tut-chapter,#tut-skip,#tut-step span{white-space:nowrap}
+#yd-course{padding:9px 16px;background:var(--bg);color:var(--accent2);border-bottom:1px solid var(--line)}
+#yd-course button{padding:4px 8px}
+@media(max-width:1150px){
+  #tut-step{gap:5px}
+  .tut-head,.tut-line{gap:8px}
+  #tut-body{font-size:12px}
+}
+.yd-coach{background:var(--panel);border:1px solid #a98045;padding:12px 14px;box-shadow:var(--shadow)}
+.yd-coach>.yd-row>b{color:var(--accent)}
+#yard .yd-coach>.yd-row button{padding:3px 8px;box-shadow:none}
+.yd-coach .yd-card{margin:10px 0 0;box-shadow:none;border:0;padding:0}
+.yd-teach strong{font-size:15px;display:block;margin:12px 0 6px}
+.yd-steps{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin:12px 0}
+.yd-steps span{padding:5px 0;text-align:center;color:#abc0d4;border-bottom:3px solid var(--line);background:var(--bg2);font-size:12px}
+.yd-steps .now{color:var(--accent);border-color:var(--accent)}
+.yd-steps .past{color:#75dac4;border-color:var(--accent2)}
+.yd-path,.yd-paid{background:var(--bg);padding:8px 10px;font-size:12px;line-height:1.75}
+.yd-path{color:var(--ink)}
+.yd-paid{color:#7ddbc4;border-left:3px solid var(--accent2)}
+.yd-teach .yd-actions{margin-top:12px}
+.yd-teach .yd-gold{flex:1}
+#yd-flow:not(.hidden){display:flex;align-items:center;justify-content:space-evenly;width:min(95%,820px);align-self:center;background:var(--bg2);border:1px solid var(--line);padding:10px 8px;gap:6px}
+#yd-flow>div,#yd-flow .yd-inputs>div{display:flex;align-items:center;flex-direction:column;gap:2px}
+#yd-flow .yd-inputs{flex-direction:row;gap:16px}
+#yd-flow em{font-size:20px;font-style:normal;color:var(--accent2)}
+#yd-flow>div:last-child b{color:var(--accent);font-size:16px}
+#yd-flow small{font-size:11px;text-align:center}
+#yd-flow:not(.hidden)+#yd-status{font-size:12px;padding:8px 10px;gap:16px}
+@media(max-width:1020px){
+  #yd-flow:not(.hidden){font-size:11px;gap:4px}
+  #yd-flow .yd-inputs{gap:6px}
+  #yd-flow em{font-size:12px}
+  #yd-flow .yard-cube{display:none}
+  .tut-line{gap:6px}
+}
+@media(max-width:760px),(max-height:600px){
+  #yd-flow:not(.hidden){padding:5px}
+  #yd-flow:not(.hidden)+#yd-status{display:none}
+  #yd-flow small{font-size:10px}
+}

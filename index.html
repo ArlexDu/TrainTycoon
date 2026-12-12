@@ -6,6 +6,7 @@
 <title>火车大亨 · 全国铁路订单经营</title>
 <link rel="stylesheet" href="vendor/maplibre-gl.css">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="yard.css">
 </head>
 <body>
 <div id="app">
@@ -21,9 +22,9 @@
   </header>
 
   <div id="focus-bar" class="focus-bar">
-    <section id="tutorial" class="tutorial hidden" aria-label="首单教学">
+    <section id="tutorial" class="tutorial hidden" aria-label="新手教学">
       <div class="tut-head">
-        <b>首单教学</b>
+        <b id="tut-chapter">新手教学 · 1/2 首单运输</b>
         <div id="tut-step"></div>
         <button id="tut-skip">跳过教程</button>
       </div>
@@ -32,6 +33,7 @@
           <strong id="tut-title"></strong>
           <span id="tut-body"></span>
         </div>
+        <button class="mini hidden" id="tut-ledger">查看账本</button>
         <button class="mini hidden" id="tut-extra"></button>
         <button class="primary" id="tut-next"></button>
       </div>
@@ -51,7 +53,7 @@
       <div id="map"></div>
       <canvas id="overlay"></canvas>
       <div class="map-overlay">
-        <div class="map-title">全国铁路运行图 <button class="mini" id="legend-toggle" title="展开/收起图例">? 图例</button></div>
+        <div class="map-title">铁路运行图 <button class="mini" id="legend-toggle" title="展开/收起图例">? 图例</button></div>
         <div class="legend" id="legend">
           <span><i class="sw selected"></i>选中列车的行程线路</span>
           <span><i class="sw locked"></i>未解锁站点</span>
@@ -147,10 +149,7 @@
           </div>
           <div class="shop" id="owned-fleet-list"></div>
           <div class="hidden" id="buy-fleet-panel">
-            <div class="field-label">车队与设施</div>
-            <div class="shop" id="facility-shop"></div>
-            <button class="mini fleet-toggle" id="upgrade-toggle">车型换代 ⌄</button>
-            <div class="shop hidden" id="train-shop"></div>
+            <div class="shop" id="train-buy-list"></div>
           </div>
         </div>
       </div>
@@ -185,13 +184,14 @@
   <footer class="timeline">
     <div class="timeline-head">
       <span>在途列车 <span class="dim">/ IN TRANSIT</span></span>
-      <span class="dim" id="timetable-hint">点条目跟随</span>
+      <span class="dim" id="timetable-hint">点条目跟随 · 车厢装卸实时变化</span>
     </div>
     <div class="timeline-rows" id="timeline-rows"></div>
     <div class="controls">
       <button class="primary" id="advance">推进一月 ▶</button>
       <button class="mini" id="auto">自动运行</button>
       <button class="mini" id="service-shortcut">固定线路</button>
+      <button class="mini" id="open-yard" title="建工厂，加工原料，出售成品">▦ 体素货场 · 建厂</button>
       <button class="mini" id="tutorial-btn">教程</button>
       <button class="mini" id="reset">重置</button>
       <span class="dim" id="clock"></span>
@@ -215,7 +215,7 @@
 <div id="start-screen" class="overlay">
   <div class="start-box">
     <div class="start-head"><span class="brand-mark">▦</span> 选择基地 <span class="ver">开局</span></div>
-    <div class="start-sub">一座城起家，与 3 家 AI 铁路公司争夺站点 <button class="mini" id="start-help-toggle">说明 ⌄</button></div>
+    <div class="start-sub">从一座城起家，与 3 家 AI 争夺站点。新手教学会带你送出首单，再建厂卖货。 <button class="mini" id="start-help-toggle">说明 ⌄</button></div>
     <div id="start-help" class="start-help hidden">选择推荐基地或搜索任意车站。开局有 10,000 起步资金，先买相邻站点和列车，再接单发货。点「AI 对手」里的下月目标可提前布局。借用对手的站点需支付租费，失去的站点可以赎回。赛期最长 60 个月，按净资产排名。</div>
     <div class="competition-choice">
       <label for="difficulty">竞争强度</label>
@@ -240,19 +240,24 @@
     <div class="base-cards" id="base-cards"></div>
     <div class="start-foot">
       <span class="dim" id="start-info">点击一张卡片查看加成</span>
+      <button class="mini" id="yard-demo" disabled>▦ 工业试玩 · 第一炉钢</button>
       <button class="btn-soft" id="start-btn" disabled>开始经营 ▶</button>
     </div>
   </div>
 </div>
 
+<section id="yard" class="hidden" role="dialog" aria-label="体素货场" aria-modal="true"></section>
 <script src="vendor/maplibre-gl.js"></script>
 <script src="data/network.js"></script>
 <script src="src/rail.js"></script>
 <script src="src/territory.js"></script>
 <script src="src/operations.js"></script>
+<script src="src/industry.js"></script>
 <script src="src/game.js"></script>
 <script src="src/map.js"></script>
 <script src="src/ui.js"></script>
 <script src="src/tutorial.js"></script>
+<script src="src/voxel-yard.js"></script>
+<script src="src/yard.js"></script>
 </body>
 </html>

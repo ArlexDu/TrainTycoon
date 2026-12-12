@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 globalThis.window = globalThis;
-for (const file of ['data/network','src/rail','src/territory','src/operations','src/game']) {
+for (const file of ['data/network','src/rail','src/territory','src/operations','src/industry','src/game']) {
   await import('../' + file + '.js');
 }
 const G = window.Game, N = window.NETWORK;

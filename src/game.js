@@ -4,7 +4,7 @@
 
   var N = global.NETWORK;
   var listeners = [];
-  var state = null, contest = null, ops = null, aiDemandUid = 0;
+  var state = null, contest = null, ops = null, industry = null, aiDemandUid = 0;
   var uid = 0, demandUid = 0;
 
   // 经营只可逐站扩张，列车则可以穿过尚未购买的站点。
@@ -430,7 +430,7 @@
     out.revenue = loads.reduce(function (s, l) { return s + Math.round(l.reward * l.units / l.qty); }, 0);
     estimateRent(out, tr);
     // 保留最低计费里程，行驶和交付使用未取整的实际轨道里程。
-    out.cost = Math.round(Math.max(24, km) * tr.costKm * 0.9 * (1 + tr.haul * 0.05) * (state.base.buff.cost || 1));
+    out.cost = freightCost(km);
     out.profit = out.revenue - out.cost - out.toll - out.share;
     out.duration = Math.round(km / (80 * tr.speed) * 10) / 10;
     out.etaMonth = Math.max(1, Math.ceil(km / (600 * tr.speed)));
@@ -448,6 +448,10 @@
     return out;
   }
   function estimate() { return buildPlan(state.draft); }
+  function freightCost(km) {
+    var tr = train(state.train);
+    return Math.round(Math.max(24, km) * tr.costKm * 0.9 * (1 + tr.haul * 0.05) * (state.base.buff.cost || 1));
+  }
 
   function dispatch() {
     var e = estimate();
@@ -461,8 +465,8 @@
   function launch(e,loco,lineId) {
     state.cash -= e.cost;
     ops.record('dispatch','发车 ' + loco.name,-e.cost,lineId);
-    e.load.forEach(function (l) { station(l.from).stock -= l.units; });
-    var trip = { id:'P' + (++uid), trainId:loco.id, lineId:lineId, stops:e.stops.slice(), load:e.load.slice(),
+    if (!e.industry) e.load.forEach(function (l) { station(l.from).stock -= l.units; });
+    var trip = { id:'P' + (++uid), industry:!!e.industry, trainId:loco.id, lineId:lineId, stops:e.stops.slice(), load:e.load.slice(),
       progress:0, km:e.km, route:e.route, intervals:e.intervals, etaMonth:e.etaMonth,
       cost:e.cost, revenue:e.revenue, delivered:{}, tollLog:[], nextVisit:0, paidTolls:0 };
     visitStops(trip,0);
@@ -474,6 +478,7 @@
     var t = null;
     for (var i = 0; i < state.trips.length; i++) if (state.trips[i].id === id) { t = state.trips[i]; break; }
     if (!t) return;
+    if (t.industry) { notify('工业班列请在货场暂停，返站后可释放列车',true); return; }
     var loco = fleetById(t.trainId);
     if (loco) { loco.status = 'idle'; loco.tripId = null; loco.progress = 0; }
     state.trips = state.trips.filter(function (x) { return x.id !== id; });
@@ -511,6 +516,14 @@
         if (t.delivered[li] || travelled + 1e-8 < t.route.stopKm[l.dropIndex]) return;
         t.delivered[li] = 1;
         settleTolls(t,t.route.stopVisit[l.dropIndex],items);
+        if (t.industry) {
+          industry.unload(t,l);
+          if (l.sale) {
+            var market = rentFor(l.city,N.products[l.cargo].price*l.units,l.useCount);
+            contest.pay(market.owner,l.city,market.share,'share',items,t.lineId);
+          }
+          return;
+        }
         var d = demandById(l.orders[0]);
         if (!d) return;
         var qtyBefore = d.qty, got = Math.min(qtyBefore, l.units);
@@ -527,6 +540,7 @@
       });
       if (t.progress >= 1) {
         settleTolls(t,Infinity,items);
+        if (t.industry) industry.returned(t);
         if (t.lineId) completed.push({lineId:t.lineId, stops:t.stops, km:t.km, trainId:t.trainId});
         done.push(t.id);
       }
@@ -599,6 +613,8 @@
     uid = 0; demandUid = 0;
     ops = N.createOperations(state,{plan:buildPlan, launch:launch, source:sourceFor, cityPrice:cityPrice,
       canExpand:canExpand, emit:emit, notify:notify});
+    industry = N.createIndustry(state,{launch:launch,cost:freightCost,emit:emit,invest:ops.invest,
+      record:ops.record,expansionSource:ops.expansionSource});
     state.home = state.cities[0];
     startContest();
     emit();
@@ -665,10 +681,10 @@
     notify('车辆换代：' + tr.name + ' · 全部列车 ' + tr.haul + ' 节、速度 ×' + tr.speed);
     emit();
   }
+  // 复线 / 区间容量升级暂不开放，只在列车列表里提供购入列车
   function facilityList() {
     return [
-      { key:'locomotive', name:'购入一列列车', desc:'并行订单数 +1 · 现有 ' + state.fleet.length + ' 列', price:locomotivePrice(), enabled:true },
-      { key:'capacity', name:'复线 / 区间容量 +1', desc:'每区间同时在途列车 ' + state.capacity + ' → ' + (state.capacity + 1), price:2500 + state.capacityUp * 1500, enabled:state.capacityUp < 3 }
+      { key:'locomotive', name:'购入一列列车', desc:'并行订单数 +1 · 现有 ' + state.fleet.length + ' 列', price:locomotivePrice(), enabled:true }
     ];
   }
   function buyFacility(key) {
@@ -689,7 +705,7 @@
   function netWorth(company) {
     var a = company || state;
     var building = a === state ? Object.keys(a.building).reduce(function (s,id) { return s+a.building[id].price; },0) : 0;
-    return a.cash + (a === state ? train(state.train).price : 0) + a.fleet.length * 1200 + (a.citySpent + building) * 0.8;
+    return a.cash + (a === state ? train(state.train).price + industry.worth() : 0) + a.fleet.length * 1200 + (a.citySpent + building) * 0.8;
   }
 
   // 月度结算：产出 → 玩家推进/交付 → 需求刷新 → AI 执行预告 → 维护、排名及下一期预告。
@@ -702,7 +718,9 @@
       if (s.produce) s.stock = Math.min(s.stockCap, s.stock + s.rate);
     });
     ops.runLines();
+    industry.beginMonth();
     tickTrains(items,completed);
+    industry.produce();
     var expired = 0;
     state.discovered.forEach(function (id) {
       var s = station(id), before = s.demands.length;
@@ -731,12 +749,13 @@
 
   // 回到基地选择页：清空全部对局状态（不 emit，避免渲染层读到 null）
   function clear() {
-    state = null; contest = null; ops = null; uid = 0; demandUid = 0;
+    state = null; contest = null; ops = null; industry = null; uid = 0; demandUid = 0;
   }
 
   global.Game = {
     init: init, clear: clear, onChange: onChange, emit: emit, ensureNational: ensureNational,
     get state() { return state; },
+    get industry() { return industry; },
     station: station, train: train, trainIndex: trainIndex, base: base,
     kmBetween: kmBetween, graph: graph, pathBetween: pathBetween, intervalsOf: intervalsOf,
     stationAvailable: stationAvailable, cityCandidates: cityCandidates, byDirection: byDirection,
