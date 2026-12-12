@@ -348,3 +348,38 @@ body{font-family:"Microsoft YaHei","PingFang SC",sans-serif}
 .start-sub .mini{margin-left:8px;font-size:var(--fs-10);padding:2px 6px}
 .controls .btn-soft{width:150px;padding:5px;font-size:var(--fs-12);box-shadow:none}
 #launch-btn.btn-soft{width:100%}
+
+/* 经营对手与站点交易 */
+.team-ring{display:inline-block;width:10px;height:10px;border:2px solid currentColor;border-radius:50%;margin-right:5px;vertical-align:baseline}
+#contest-score{font-size:12px;padding:6px 10px}
+#contest-score b{margin-right:15px}
+.rivals-head,.rival-stats,.rival-bids,.ranking-actions,#team-key{display:flex;align-items:center;gap:7px}
+.rivals-head{padding:6px 9px;background:var(--bg2)}
+.rivals-head .mini{padding:3px 7px}
+#rivals-toggle,.rival button,#rival-events button{background:none;color:inherit;padding:0;border:0;font:inherit;text-align:left}
+#rivals-toggle{font-size:13px;font-weight:bold;margin-right:auto}
+.rival{padding:6px 9px;border-top:1px solid var(--line);font-size:11px;letter-spacing:0}
+.rival-stats{justify-content:space-between;line-height:18px}
+.rival-stats b{font-size:12px;white-space:nowrap}
+.rival-stats small{font-size:10px;color:var(--accent2)}
+.rival-bids{margin-top:3px;line-height:18px;white-space:nowrap}
+.rival .bid{background:var(--bg2);padding:0 4px;overflow:hidden;text-overflow:ellipsis;border-bottom:1px solid var(--line)}
+.rival .threatened{color:var(--accent);border-color:var(--accent)}
+.rival button:hover,#rival-events button:hover,#rivals-toggle:hover{color:var(--accent);text-decoration:underline}
+#rival-events{border-top:2px solid var(--line);padding:7px 9px;font-size:11px;max-height:144px;overflow:auto;background:var(--bg2)}
+#rival-events button{display:block;padding:4px 0}
+#station-card{position:fixed;top:160px;right:364px;width:240px}
+#station-card .sc-actions{align-items:center;justify-content:space-between}
+.sc-order{display:block;width:100%;margin-top:5px}
+.rent-estimate{margin-top:6px;color:var(--accent);line-height:1.7}
+.legend.open{flex-wrap:wrap;row-gap:7px}
+#team-key{flex-basis:100%;gap:14px}
+#standings{z-index:70}
+.ranking-box{width:min(560px,95vw);padding:22px;border:2px solid var(--line);box-shadow:var(--shadow);background:var(--panel)}
+#ranking-table table{width:100%;border-collapse:collapse;text-align:right;margin:18px 0;font-size:13px}
+#ranking-table th,#ranking-table td{padding:10px 6px;border-bottom:1px solid var(--line)}
+#ranking-table th,#ranking-table p{color:var(--dim);font-size:12px;line-height:1.8}
+#ranking-table .me{background:var(--bg2)}
+.ranking-actions{justify-content:flex-end;margin-top:16px}
+.ranking-actions .primary{width:auto;padding:7px 20px}
+@media(max-width:1050px){.brand-en,.brand .ver{display:none}#contest-score b{margin-right:7px}}

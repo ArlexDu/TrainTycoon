@@ -83,11 +83,33 @@
       var path = leg(a, b);
       return path ? path.km : Infinity;
     }
+    // 开站只走到各条支线上的第一站。道岔可分叉，环线不可重复搜，快车跳停不影响邻接。
+    function nextStations(id) {
+      var root = stationNodes[id], result = {};
+      if (!root) return result;
+      var stack = [root], seen = {};
+      seen[root.key] = true;
+      while (stack.length) {
+        stack.pop().edges.forEach(function (e) {
+          var v = e.to;
+          if (seen[v.key]) return;
+          seen[v.key] = true;
+          if (!v.stations.length) { stack.push(v); return; }
+          // 可能另有绕行线连到远站。以列车实际使用的最短路径为准，不能越过沿途站。
+          var path = leg(id, v.stations[0]);
+          if (!path || path.edges.some(function (edge) {
+            return edge.to !== v && edge.to.stations.length;
+          })) return;
+          v.stations.forEach(function (to) { result[to] = path.km; });
+        });
+      }
+      return result;
+    }
     // 逐段经过指定站。只从原边取点，反向倒读，在接缝处跳过重合端点。
     function route(ids) {
       if (ids.length < 2 || !stationNodes[ids[0]]) return null;
       var pts = [stationNodes[ids[0]].point], cumulative = [0], stopKm = [0], total = 0;
-      var intervals = {}, passed = [ids[0]];
+      var intervals = {}, passed = [ids[0]], passedKm = [0], stopVisit = [0];
       for (var i = 1; i < ids.length; i++) {
         var path = leg(ids[i - 1], ids[i]);
         if (!path) return null;
@@ -102,16 +124,20 @@
             pts.push(p);
             cumulative.push(total);
           }
-          if (e.to.stations.length) passed.push(e.to.stations[0]);
+          if (e.to.stations.length) {
+            passed.push(e.to.stations[0]);
+            passedKm.push(total);
+          }
         });
         passed[passed.length - 1] = ids[i];
+        stopVisit.push(passed.length - 1);
         stopKm.push(total);
       }
       return { points:pts, cumulative:cumulative, km:total, stopKm:stopKm,
-        intervals:Object.keys(intervals), passed:passed };
+        intervals:Object.keys(intervals), passed:passed, passedKm:passedKm, stopVisit:stopVisit };
     }
     return { point:function (id) { return stationNodes[id] && stationNodes[id].point; },
-      connected:connected, distance:distance, route:route };
+      connected:connected, distance:distance, nextStations:nextStations, route:route };
   }
   // 按里程二分定位当前轨段。与 MapLibre 一样，在墨卡托投影下沿这段轨道取点。
   function sample(route, progress) {

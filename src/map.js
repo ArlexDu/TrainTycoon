@@ -99,6 +99,7 @@
   }
 
   function filterHit(s) {
+    if ((!s.owner || s.owner === 'player') && map.getZoom() < 6) return false;
     var demands = s.demands || [];
     if (filterCargo) {
       var hit = s.produce === filterCargo || demands.some(function (d) { return d.cargo === filterCargo; });
@@ -221,12 +222,22 @@
       }
       ctx.restore();
     });
+    var dots = [];
+    if (map.getZoom() >= 6) st.ai.forEach(function (a,i) {
+      var route = shuttles[a.id];
+      if (!route) return;
+      var phase = (now / 13000 + i * 0.6) % 2;
+      dots.push({ type:'Feature', geometry:{ type:'Point', coordinates:N.railPosition(route, Math.min(phase,2-phase)) },
+        properties:{ sel:false, aiColor:a.color } });
+    });
+    var src = map.getSource('train-pts');
+    if (src) src.setData(collection(dots));
   }
 
   function pickStation(m) {
     var st = G.state;
     if (!st) return null;
-    var ids = st.cities.concat(Object.keys(cityCand)), best = null, bd = 13;
+    var ids = st.discovered.concat(targets, Object.keys(cityCand)), best = null, bd = 13;
     for (var i = 0; i < ids.length; i++) {
       var s = G.station(ids[i]); if (!s) continue;
       var t = project(s.lon, s.lat), d = Math.hypot(t.x - m.x, t.y - m.y);
@@ -256,9 +267,15 @@
       stations(st); trains(st, now); followNow(st, now);
     } else {
       trainPos = [];
+      if (territoryGame) {
+        territoryGame = null; cityCandSig = ''; targets = []; links = {};
+        ['territories','territory-borders','target-city'].forEach(function (id) { map.getSource(id).setData(collection([])); });
+        map.removeFeatureState({source:'national-network'}); lineOwners = {};
+      }
       draftPlan = null; gameLinesSig = ''; followTripId = null; followProgress = -1;
-      var rs = map.getSource('selected-rail-geo');
+      var rs = map.getSource('selected-rail-geo'), ts = map.getSource('train-pts');
       if (rs) rs.setData(collection([]));
+      if (ts) ts.setData(collection([]));
     }
   }
   // 静止时维持列车动画；相机变化的帧交给 map 'render' 事件立即重绘
@@ -289,14 +306,115 @@
   }
   // 缓存可解锁候选，供地图上的虚线标记使用
   function syncCityCandidates(st) {
-    var sig = st.cities.join(',');
+    var sig = [st.home,st.revision,st.month].join('/');
     if (sig === cityCandSig) return;
     cityCandSig = sig;
     cityCand = {};
-    G.cityCandidates().forEach(function (c) { cityCand[c.id] = c; });
+    G.cityCandidates().forEach(function (c) { if (!c.owner) cityCand[c.id] = c; });
+  }
+  // 领地单独使用 MapLibre 图层，复用 A* 的真实区间及里程，不占用玩家运力。
+  var territoryGame = null, territoryRev = -1, territoryDirty = true, focusGame = null;
+  var lineOwners = {}, links = {}, shuttles = {}, targets = [];
+  function point(s, properties) {
+    return { type:'Feature', geometry:{ type:'Point', coordinates:[s.lon,s.lat] }, properties:properties };
+  }
+  function highlightCity(id, locate) {
+    focusGame = id ? G.state : null;
+    var src = map && map.getSource('target-city');
+    if (src) src.setData(collection(id ? [point(G.station(id),{})] : []));
+    if (locate && id) {
+      if (followTripId) followTrip(null);
+      focusStation(id,9.5);
+    }
+  }
+  function railLink(from, to) {
+    var key = from + '/' + to;
+    if (!links[key]) links[key] = N.rail.route([from,to]);
+    return links[key];
+  }
+  function syncTerritory(st) {
+    var src = map.getSource('territories');
+    if (!src) return;
+    if (territoryGame !== st) {
+      territoryGame = st; territoryRev = -1; links = {}; territoryDirty = true;
+      if (focusGame !== st) highlightCity(null);
+    }
+    if (!territoryDirty && territoryRev === st.revision) return;
+    territoryDirty = false;
+    var selected = (followTripId && st.trips.filter(function (t) { return t.id === followTripId; })[0]) || draftPlan;
+    var active = selected ? selected.route.passed : null;
+    targets = [];
+    st.ai.forEach(function (a) {
+      [a.intent,a.second].forEach(function (p) { if (p) targets.push(p.targetId); });
+    });
+    src.setData(collection(st.discovered.map(function (id) {
+      var s = G.station(id), a = G.actor(s.owner);
+      var props = { color:a.color, home:id === a.home, player:a === st,
+        alpha:active && active.indexOf(id) < 0 ? 0.38 : 1, name:s.name,
+        badge:filterHit(s), supply:N.cargo[s.produce].color };
+      s.demands.slice(0,2).forEach(function (d,i) { props['need' + i] = N.cargo[d.cargo].color; });
+      return point(s,props);
+    })));
+    if (territoryRev === st.revision) return;
+    territoryRev = st.revision;
+    var next = {}, borders = [];
+    shuttles = {};
+    st.discovered.forEach(function (id) {
+      var from = st.links[id], owner = st.owner[id], s = G.station(id);
+      if (from && st.owner[from] === owner) {
+        var r = railLink(from,id);
+        if (r) {
+          r.intervals.forEach(function (k) { next[k] = owner; });
+          if (owner !== 'player' && !shuttles[owner]) shuttles[owner] = r;
+        }
+      }
+      (s.neighbors || []).forEach(function (i) {
+        var b = N.real[i];
+        if (!b.owner || b.owner === owner || b.id <= id || !G.adjacent(s,b)) return;
+        var route = railLink(id,b.id);
+        if (route) borders.push({ type:'Feature', geometry:{ type:'LineString', coordinates:route.points }, properties:{} });
+      });
+    });
+    map.getSource('territory-borders').setData(collection(borders));
+    Object.keys(lineOwners).forEach(function (k) {
+      if (!next[k]) map.removeFeatureState({ source:'national-network', id:+k }, 'kind');
+    });
+    Object.keys(next).forEach(function (k) {
+      if (next[k] !== lineOwners[k]) map.setFeatureState({ source:'national-network', id:+k }, { kind:next[k] });
+    });
+    lineOwners = next;
+  }
+  function addTerritoryLayers() {
+    ['territories','territory-borders','target-city'].forEach(function (id) {
+      map.addSource(id, { type:'geojson', data:collection([]) });
+    });
+    map.addLayer({ id:'territory-borders', type:'line', source:'territory-borders', minzoom:9,
+      paint:{ 'line-color':'#ffbd60','line-width':2,'line-dasharray':[3,3] } }, 'selected-rail-glow');
+    map.addLayer({ id:'territory-haze', type:'circle', source:'territories', maxzoom:6,
+      paint:{ 'circle-radius':22, 'circle-blur':0.75, 'circle-color':['get','color'], 'circle-opacity':0.13 } });
+    map.addLayer({ id:'territory-rings', type:'circle', source:'territories', paint:{
+      'circle-radius':['interpolate',['linear'],['zoom'],4,3,7,7,10,9],
+      'circle-color':'transparent','circle-stroke-width':2,'circle-stroke-opacity':['get','alpha'],
+      'circle-stroke-color':['get','color'] } });
+    var foe = ['==',['get','player'],false];
+    map.addLayer({ id:'rival-stations', type:'circle', source:'territories', filter:foe, minzoom:6,
+      paint:{ 'circle-radius':['case',['get','home'],5,3], 'circle-opacity':['get','alpha'],
+        'circle-color':['case',['get','home'],'#ffd27a','#7fe9d0'] } });
+    // 由同一套 symbol 碰撞检测处理对手站名、产出与需求，随筛选和选线淡化。
+    map.addLayer({ id:'rival-badges', type:'symbol', source:'territories', filter:foe, minzoom:9,
+      layout:{ 'text-font':['Noto Sans Regular'], 'text-size':13, 'text-anchor':'left',
+        'text-offset':[1.1,0], 'text-padding':5, 'text-allow-overlap':false,
+        'text-field':['format',['get','name'],{},
+          ['case',['get','badge'],' ■',''],{'text-color':['get','supply']},
+          ['case',['all',['get','badge'],['has','need0']],' ●',''],{'text-color':['coalesce',['get','need0'],'#ffffff']},
+          ['case',['all',['get','badge'],['has','need1']],' ●',''],{'text-color':['coalesce',['get','need1'],'#ffffff']}] },
+      paint:{ 'text-color':'#f2e6c9', 'text-halo-color':'#0d1522', 'text-halo-width':2, 'text-opacity':['get','alpha'] } });
+    map.addLayer({ id:'target-city', type:'circle', source:'target-city',
+      paint:{ 'circle-radius':16, 'circle-color':'transparent', 'circle-stroke-width':2, 'circle-stroke-color':'#fff3ad' } });
   }
   // 预览和跟车直接复用同一份寻路结果，切换方向或途经顺序都会更新。
   function syncGameLines(st) {
+    syncTerritory(st);
     var src = map.getSource('selected-rail-geo');
     if (!src) return;
     var trip = followTripId && st.trips.filter(function (t) { return t.id === followTripId; })[0];
@@ -384,24 +502,27 @@
       layout:{ 'line-cap':'round','line-join':'round' },
       paint:{ 'line-color':'#f2e6c9','line-opacity':0.95,
         'line-width':['interpolate',['linear'],['zoom'],5,2,14,3.6] } });
+    // 列车用地图 API 的 circle 图层按经纬度渲染，与线路 / 底图同帧投影
+    map.addSource('train-pts', { type:'geojson', data:collection([]) });
+    map.addLayer({ id:'train-dots', type:'circle', source:'train-pts',
+      paint:{
+        'circle-radius':['case', ['get', 'sel'], 7, 5],
+        'circle-color':['case', ['has','aiColor'],['get','aiColor'],['get', 'sel'], '#f2e6c9', '#e8a33d'],
+        'circle-stroke-color':'#0a1422', 'circle-stroke-width':2, 'circle-opacity':0.95
+      } });
     map.addLayer({ id:'national-network', type:'line', source:'national-network',
       layout:{ 'line-cap':'round','line-join':'round' },
       paint:{
-        'line-color':['case',
-          ['==',['feature-state','kind'],'selected'],'#f2e6c9',
-          ['==',['feature-state','kind'],'owned'],'#47e3c4',
-          '#91c4df'],
-        // zoom 只能作顶层 interpolate 的输入，状态分叉放在每一档的输出里
+        'line-color':['match',['feature-state','kind'],
+          'player',N.factionColors[0], 'ai1',N.factionColors[1], 'ai2',N.factionColors[2], 'ai3',N.factionColors[3], '#91c4df'],
         'line-opacity':['interpolate',['linear'],['zoom'],
-          3,['case',['==',['feature-state','kind'],'selected'],0.95,['==',['feature-state','kind'],'owned'],0.85,0.67],
-          6,['case',['==',['feature-state','kind'],'selected'],0.95,['==',['feature-state','kind'],'owned'],0.85,0.88],
-          8,['case',['==',['feature-state','kind'],'selected'],0.95,['==',['feature-state','kind'],'owned'],0.85,0.6],
-          9.5,['case',['==',['feature-state','kind'],'selected'],0.95,['==',['feature-state','kind'],'owned'],0.85,0]],
+          3,['case',['!=',['feature-state','kind'],null],0.94,0.67],
+          6,['case',['!=',['feature-state','kind'],null],0.94,0.88],
+          9.5,['case',['!=',['feature-state','kind'],null],0.94,0.55]],
         'line-width':['interpolate',['linear'],['zoom'],
-          3,['case',['==',['feature-state','kind'],'selected'],1.6,['==',['feature-state','kind'],'owned'],0.9,0.8],
-          6,['case',['==',['feature-state','kind'],'selected'],1.9,['==',['feature-state','kind'],'owned'],1.1,1.35],
-          9,['case',['==',['feature-state','kind'],'selected'],2.4,['==',['feature-state','kind'],'owned'],1.6,2],
-          10,['case',['==',['feature-state','kind'],'selected'],2.6,['==',['feature-state','kind'],'owned'],1.8,2]]
+          3,['case',['!=',['feature-state','kind'],null],1.5,0.8],
+          6,['case',['!=',['feature-state','kind'],null],2.1,1.35],
+          9,['case',['!=',['feature-state','kind'],null],2.8,2]]
       } }, 'selected-rail-glow');
     map.addSource('national-stations', { type:'geojson', data:collection([]), promoteId:'id' });
     map.addLayer({ id:'national-stations', type:'circle', source:'national-stations', minzoom:5,
@@ -421,6 +542,7 @@
           9,['case',['==',['feature-state','owned'],true],1,['>=',['get','imp'],4],1,0],
           12,['case',['==',['feature-state','owned'],true],1,['>=',['get','imp'],4],1,0]]
       } });
+    addTerritoryLayers();
     function loadJson(file) {
       return fetch('data/national/' + file).then(function (r) {
         if (!r.ok) throw new Error(file + ' HTTP ' + r.status);
@@ -464,11 +586,13 @@
       if (!st) return;
       var rid = pickTrain(e.point);
       if (rid) { followTrip(rid); return; }
-      if (st.draft.orderIds.length && !followTripId && N.rail) {
+      if (!st.finished && st.draft.orderIds.length && !followTripId && N.rail) {
         var via = viaAt(e.point);
         if (via) { G.addVia(via); return; }
       }
-      if (pickStation(e.point)) return;
+      var city = pickStation(e.point);
+      if (global.UI) global.UI.showStationCard(city);
+      if (city) return;
       followTrip(null);
       G.selectOrder(null);
       if (global.UI && global.UI.hideStationTip) global.UI.hideStationTip();
@@ -476,7 +600,7 @@
     map.on('mousemove', function (e) {
       hover = pickStation(e.point);
       var st = G.state;
-      var via = st && st.draft.orderIds.length && !followTripId && N.rail && viaAt(e.point);
+      var via = st && !st.finished && st.draft.orderIds.length && !followTripId && N.rail && viaAt(e.point);
       map.getCanvas().style.cursor = via || hover || pickTrain(e.point) ? 'pointer' : '';
       if (!global.UI) return;
       if (hover && global.UI.showStationTip) {
@@ -501,6 +625,7 @@
       draw(global.performance.now());
     });
     G.onChange(function (st) {
+      territoryDirty = true;
       showDraft(st);
       if (draftPlan) { focusedOrder = st.selectedOrder; return; }
       if (!st || !st.selectedOrder) { focusedOrder = null; return; }
@@ -516,14 +641,14 @@
   global.GameMap = {
     init:init,
     zoomBy:function (f) { map.zoomTo(map.getZoom() + (f > 1 ? 1 : -1), { duration:220 }); },
-    resetView:function () { map.fitBounds(new ml.LngLatBounds(BOUNDS[0], BOUNDS[1]), { padding:OVERVIEW_PADDING, duration:650 }); },
+    resetView:function () { if (followTripId) followTrip(null); map.fitBounds(new ml.LngLatBounds(BOUNDS[0], BOUNDS[1]), { padding:OVERVIEW_PADDING, duration:650 }); },
     zoom:function () { return map.getZoom(); },
     debugView:function (z, lng, lat) { map.jumpTo({ center:[lng, lat], zoom:z }); },
     setFilter:function (mode, cargo) {
-      filterMode = mode || 'all'; filterCargo = cargo || '';
+      filterMode = mode || 'all'; filterCargo = cargo || ''; territoryDirty = true;
       if (G.state) draw(global.performance.now());
     },
-    focusHome:focusHome, focusStation:focusStation, followTrip:followTrip,
+    focusHome:focusHome, focusStation:focusStation, highlightCity:highlightCity, followTrip:followTrip,
     get followingTrip() { return followTripId; }
   };
 })(window);

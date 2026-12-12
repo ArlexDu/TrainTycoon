@@ -55,7 +55,7 @@
 
   // ===== 当前主任务：由状态纯派生 =====
   var STAGES = {
-    buyCity: { step:1, title:'买下第一座城',     hint:'站点面板里选相邻站点',   targetSel:'#city-shop',     actionId:'focus-action', actionText:'去买城 ↑',       tone:'normal' },
+    buyCity: { step:1, title:'买下第一座城',     hint:'沿铁路选下一站，优先补足订单货源', targetSel:'#city-shop', actionId:'focus-action', actionText:'去买城 ↑', tone:'normal' },
     buyTrain:{ step:1, title:'买第一台列车',     hint:'财富与升级里购入列车',   targetSel:'#facility-shop', actionId:'focus-action', actionText:'去买车 ↑',       tone:'normal' },
     accept:  { step:1, title:'接一条需求',       hint:'需求板按截止月排序',     targetSel:'#demand-board',  actionId:'focus-action', actionText:'去接单 ↑',       tone:'normal' },
     train:   { step:2, title:'选一列空闲列车',   hint:'列车等级决定车厢数',     targetSel:'#train-choice',  actionId:'focus-action', actionText:'去选车 ↑',       tone:'normal' },
@@ -65,6 +65,8 @@
   };
   function focusTask(st, e) {
     var stage, hint = '', sel = null;
+    if (st.finished) return { stage:'finished', step:3, title:'赛期结束', hint:st.finished.reason,
+      actionId:'focus-action', actionText:'查看排名', tone:'good' };
     if (st.cities.length === 1 && !st.trips.length && !st.draft.orderIds.length) stage = 'buyCity';
     else if (!st.fleet.length && !st.trips.length && !st.draft.orderIds.length) stage = 'buyTrain';
     else if (st.draft.orderIds.length) {
@@ -95,6 +97,7 @@
   function focusAction() {
     var st = G.state;
     if (!st) return;
+    if (st.finished) { openRank(); return; }
     var t = focusTask(st, G.estimate());
     pulse(t.targetSel);
     if (t.stage === 'train') pulse('#train-choice');
@@ -188,12 +191,154 @@
     setPanelOpen(key, open);
   }
 
+  // ===== 四方经营 =====
+  var activeGame, selectedCity, lastEvent, rivalOrders = false;
+  var tradeLabel = { buy:'买站', takeover:'买断', redeem:'赎回' };
+  function monthOf(st) { return st.finished ? st.finished.month : st.month; }
+  function marker(a) {
+    return '<i class="team-ring" style="color:' + a.color + '"></i>';
+  }
+  function teamName(id) {
+    var a = G.actor(id);
+    return a ? '<b style="color:' + a.color + '">' + marker(a) + esc(a.name) + '</b>' : '未占领';
+  }
+  function tradeButton(c) {
+    var disabled = G.state.finished || c.cooldown || G.state.cash < c.price;
+    return '<button class="buy" data-city="' + c.id + '" data-trade="' + c.type + '"' +
+      (disabled ? ' disabled' : '') + '>' + (c.cooldown ? '冷却 ' + c.cooldown + ' 月' :
+        (c.type === 'buy' ? '' : tradeLabel[c.type] + ' ') + num(c.price)) + '</button>';
+  }
+  function connectionText(c) {
+    return c.fromId ? '从' + esc(c.from) + '出发 · 沿轨 ' + c.km + ' km' : '原有站点 · 可直接赎回';
+  }
+  function stationFees(s) {
+    if (!s.owner || s.owner === 'player') return '';
+    var fee = G.rentFor(s.id,100);
+    return '<div class="sc-row">过路费 ' + fee.toll + ' / 次 · 交付分成 ' + fee.share + '%</div>';
+  }
+  function promises(st, id) {
+    var result = [];
+    st.ai.forEach(function (a) {
+      [a.intent, a.second].forEach(function (p) {
+        if (p && p.targetId === id && p.owner === G.ownerOf(id)) {
+          result.push(esc(a.name) + ' 下月' + tradeLabel[p.type] + ' · ' + num(p.price));
+        }
+      });
+    });
+    return result.join('<br>');
+  }
+  function renderCard() {
+    if (!selectedCity) return;
+    var s = G.station(selectedCity), st = G.state, a = G.actor(s.owner);
+    var c = G.cityCandidates().filter(function (x) { return x.id === s.id; })[0];
+    var plan = promises(st,s.id);
+    el('station-card').innerHTML = '<div class="sc-head">' + esc(s.name) + tierBadge(s.tier) +
+      '<button class="dim" data-close-card aria-label="关闭站点详情">×</button></div>' +
+      '<div class="sc-row">' + teamName(s.owner) + (a && a.home === s.id ? ' · 基地' : '') + '</div>' +
+      stationFees(s) + '<div class="sc-row">' + cargoIcon(s.produce) + esc(N.cargo[s.produce].name) +
+      ' ' + s.stock + '/' + s.stockCap + ' · 月产 ' + s.rate + '</div>' +
+      s.demands.map(function (d) {
+        return '<button class="mini sc-order" data-order="' + d.id + '"' + (st.finished ? ' disabled' : '') + '>接单 · ' +
+          esc(N.cargo[d.cargo].name) + ' ×' + d.qty + '　+' + num(d.reward) + '</button>';
+      }).join('') + (plan ? '<div class="sc-label">' + plan + '</div>' : '') +
+      (c ? '<div class="sc-label">' + connectionText(c) + '</div><div class="sc-actions"><span>' + (c.type === 'buy' ? '购买价' : c.cooldown ?
+        '买断价 ' + num(c.price) : st.cash < c.price ? '资金不足' : '付给' + esc(a.name)) + '</span>' + tradeButton(c) + '</div>' :
+        (s.owner === 'player' ? '' : '<div class="sc-label">超出我方当前交易范围</div>'));
+  }
+  function showStationCard(id, locate) {
+    selectedCity = id;
+    hideStationTip();
+    global.GameMap.highlightCity(id, locate);
+    el('station-card').classList.toggle('hidden', !id);
+    renderCard();
+  }
+  function target(p) {
+    if (!p) return '';
+    var stale = G.ownerOf(p.targetId) !== p.owner;
+    return '<button class="bid' + (p.owner === 'player' && !stale ? ' threatened' : '') +
+      '" data-locate="' + p.targetId + '" title="定位 ' + esc(G.station(p.targetId).name) + '">' +
+      (stale ? '失效 ' : p.owner ? '买断 ' : '') + esc(G.station(p.targetId).name) +
+      (stale ? '' : ' ' + num(p.price)) + '</button>';
+  }
+  function renderRank(st) {
+    var rank = st.finished ? st.finished.ranking : G.ranking();
+    var place = 0;
+    el('standings-title').textContent = (st.finished ? '最终排名 · ' + st.finished.reason : '经营排名') +
+      '　' + monthOf(st) + ' / ' + st.monthLimit + ' 月';
+    el('ranking-table').innerHTML = '<table><thead><tr><th>名次</th><th>铁路公司</th><th>净资产</th>' +
+      '<th>城数</th><th>枢纽</th><th>累计利润</th></tr></thead><tbody>' +
+      rank.map(function (r,i) {
+        var prev = rank[i-1];
+        if (!prev || r.worth !== prev.worth || r.count !== prev.count || r.profit !== prev.profit) place = i + 1;
+        return '<tr' + (r.id === 'player' ? ' class="me"' : '') + '><td>' + place + '</td><td>' +
+          teamName(r.id) + '</td><td>' + num(r.worth) + '</td><td>' + r.count + '</td><td>' +
+          r.hubs + '</td><td>' + fmt(r.profit) + '</td></tr>';
+      }).join('') + '</tbody></table><p>第 ' + st.monthLimit + ' 月结算后结束。任一方控制 ' +
+      st.hubGoal + ' 座枢纽可提前结束。<br>按净资产排名，同分依次比较城数、累计利润。</p>';
+    el('ranking-reset').classList.toggle('hidden', !st.finished);
+  }
+  function openRank() {
+    if (autoTimer) el('auto').click();
+    renderRank(G.state);
+    el('standings').classList.remove('hidden');
+    el('ranking-close').focus();
+  }
+  function showEvents(st) {
+    el('rival-events').innerHTML = st.events.slice(0,30).map(function (e) {
+      return '<button data-locate="' + e.city + '"><span class="dim">' + e.month + '月 </span>' +
+        esc(e.message) + '</button>';
+    }).join('') || '<span class="dim">推进一月后在此查看扩张与交易记录</span>';
+    var end = st.events.indexOf(lastEvent);
+    if (end === 0) return;
+    var recent = st.events.slice(0, end < 0 ? st.events.length : end);
+    lastEvent = st.events[0];
+    var focus = recent.filter(function (e) {
+      return e.type === 'intent' && G.ownerOf(e.city) === 'player' ||
+        e.type === 'takeover' && st.lost[e.city] !== undefined;
+    })[0] || recent.filter(function (e) { return e.type === 'rent' || e.type === 'redeem'; })[0] ||
+      recent.filter(function (e) { return e.type === 'takeover' || e.type === 'intent'; })[0];
+    if (!focus) return;
+    var t = el('toast');
+    t.textContent = focus.message;
+    t.className = 'toast show';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.className = 'toast'; }, 3400);
+  }
+  function renderRivals(st) {
+    var all = [st].concat(st.ai);
+    el('rivals').classList.toggle('hidden', !st.ai.length);
+    el('contest-score').classList.toggle('hidden', !st.ai.length);
+    el('contest-score').innerHTML = '城数　' + all.map(function (a) {
+      return '<b title="' + esc(a.name) + '" style="color:' + a.color + '">' + marker(a) + a.cities.length + '</b>';
+    }).join('') + '排名 ↗';
+    el('rival-list').innerHTML = st.ai.map(function (a) {
+      var home = a.cities.indexOf(a.home) >= 0 ? a.home : a.cities[0];
+      return '<div class="rival"><div class="rival-stats"><button data-locate="' + (home || a.home) +
+        '" title="定位 ' + esc(G.station(home || a.home).name) + '">' + teamName(a.id) + '</button>' +
+        '<b>' + a.cities.length + '城' + (a.gained ? '<small> +' + a.gained + '</small>' : '') +
+        '</b><span title="资金 · 上月经营收入 +' + a.income + '，按站点产能折算">¥' + num(a.cash) +
+        '</span><span>收租 ' + num(a.rentMonth) + '</span></div>' +
+        (st.finished ? '' : '<div class="rival-bids"><span class="dim">下月</span>' +
+          (a.intent ? target(a.intent) + target(a.second) : '暂缓扩张') + '</div>') + '</div>';
+    }).join('');
+    el('team-key').innerHTML = all.map(function (a) { return teamName(a.id); }).join('') +
+      '<span>虚线 · 争夺区</span>';
+    el('map-hint').textContent = '彩环标示归属 · 点站看租费 · 点列车看线路';
+    showEvents(st);
+    renderCard();
+    if (st.finished && lastMonth !== st.month) {
+      openRank();
+      el('tut-skip').click();
+    } else if (!el('standings').classList.contains('hidden')) renderRank(st);
+    el('advance').disabled = el('auto').disabled = !!st.finished;
+  }
+
   // ===== 顶栏 / 信息折叠 =====
   function renderStats(st) {
     var last = st.ledger ? st.ledger.total : 0;
     var core = [
       ['资金', num(st.cash), 'gold'],
-      ['月份', '第 ' + st.month + ' 月', ''],
+      ['月份', monthOf(st) + ' / ' + st.monthLimit + ' 月', ''],
       ['本月净利', fmt(last), last >= 0 ? 'good' : 'bad']
     ];
     el('stats').innerHTML = core.map(function (x) {
@@ -208,7 +353,7 @@
     var html = more.map(function (x) {
       return '<div class="ms-row"><span>' + x[0] + '</span><b>' + x[1] + '</b></div>';
     }).join('');
-    html += '<div class="ms-note">第 ' + st.month + ' 月 · 基地 ' + esc(st.base.name) + '（' + esc(st.base.title) +
+    html += '<div class="ms-note">第 ' + monthOf(st) + ' 月 · 基地 ' + esc(st.base.name) + '（' + esc(st.base.title) +
       '）· ' + esc(G.train(st.train).name) + ' · 车队 ' + st.fleet.length + ' 列</div>';
     html += '<div class="ms-note">' + esc(N.meta.snapshot) +
       (N.meta.realStations ? ' · 真实站点 ' + N.meta.realStations : '') +
@@ -220,7 +365,12 @@
 
   // ===== 需求板 =====
   function renderDemandBoard(st) {
-    var list = G.allDemands();
+    var all = G.allDemands();
+    var ours = all.filter(function (d) { return G.ownerOf(d.city) === 'player'; });
+    var list = rivalOrders ? all.filter(function (d) { return G.ownerOf(d.city) !== 'player'; }) : ours;
+    el('demand-scope').innerHTML = '<button class="tab' + (rivalOrders ? '' : ' on') +
+      '" data-scope="me">我方 ' + ours.length + '</button><button class="tab' + (rivalOrders ? ' on' : '') +
+      '" data-scope="ai">对手 ' + (all.length - ours.length) + '</button>';
     el('demand-count').textContent = list.length + ' 条 · 按截止月排序';
     el('orders-head').innerHTML = '<span>货</span><span>目的地</span><span>期限</span><span>报酬</span>';
     el('demand-board').innerHTML = list.length ? list.map(function (d) {
@@ -231,7 +381,7 @@
       return '<div class="' + cls + '" data-order="' + d.id + '" title="' + esc(c.name) + ' ×' + d.qty +
         ' → ' + esc(d.cityName) + ' · ' + termText(d.due, st.month) + '">' +
         cargoIcon(d.cargo) +
-        '<span class="oi-name">×' + d.qty + ' <span class="dim">' + esc(d.cityName) + '</span></span>' +
+        '<span class="oi-name">' + (rivalOrders ? marker(G.actor(G.ownerOf(d.city))) : '') + '×' + d.qty + ' <span class="dim">' + esc(d.cityName) + '</span></span>' +
         '<span class="oi-meta">' + termText(d.due, st.month) + ' · +' + num(d.reward) + '</span></div>';
     }).join('') : '<span class="focus-guide" data-focus-target="#advance">暂无需求 · 推进一月刷新 ↑</span>';
   }
@@ -295,13 +445,20 @@
       html += '<div class="line profit"><span>预计净收益</span><b class="' + (e.profit >= 0 ? 'pos' : 'neg') + '">' + fmt(e.profit) + '</b></div>';
     } else html += '<div class="dim">接单后在此预览装载与收益</div>';
     html += '</div>';
+    if (e.route) {
+      var payees = Object.keys(e.payees).map(function (id) {
+        return teamName(id) + ' ' + num(e.payees[id]);
+      }).join(' · ');
+      html += '<div class="rent-estimate">预计过路费 ' + num(e.toll) + ' · 交付分成 ' + num(e.share) +
+        (payees ? '<br>收款方　' + payees : '') + '</div>';
+    }
     if (!d.orderIds.length) html += '<div class="focus-guide" data-focus-target="#demand-board">先在需求板接一条需求 ↑</div>';
     el('estimate').innerHTML = html;
 
     var reason = (!e.valid && e.reason && d.orderIds.length) ? e.reason : '';
     el('launch-reason').textContent = reason ? '✕ ' + reason : '';
     el('launch-btn').title = reason;
-    el('launch-btn').disabled = !e.valid;
+    el('launch-btn').disabled = !!st.finished || !e.valid;
     el('launch-btn').textContent = '确认发车' + (e.valid ? '（成本 ' + num(e.cost) + '）' : '');
 
     el('fleet-count').textContent = st.trips.length + ' 在途 / ' + st.fleet.length + ' 列';
@@ -345,15 +502,18 @@
   }
 
   function renderShop(st) {
-    var list = G.cityCandidates(); // 已按方位收敛且配对城优先，不再二次排序
+    var list = G.cityCandidates().sort(function (a,b) {
+      return Number(b.type === 'redeem') - Number(a.type === 'redeem') ||
+        Number(!!b.owner) - Number(!!a.owner);
+    });
     el('city-shop').innerHTML = list.length ? list.map(function (c) {
+      var info = c.owner ? teamName(c.owner) + ' · 过路费 ' + G.rentFor(c.id).toll :
+        '产 ' + esc(N.cargo[c.produce].name) + ' ' + c.stock + '/' + c.stockCap +
+        ' · 需 ' + cargoIcon(c.demand.cargo) + esc(N.cargo[c.demand.cargo].name) + ' ×' + c.demand.qty;
       return '<div class="shop-item" data-focus-city="' + c.id + '" title="点击在地图上定位">' +
-        cargoIcon(c.produce) + '<div class="name">' + esc(c.name) +
-        '<span class="sub">产 ' + esc(N.cargo[c.produce].name) + ' ' + c.stock + '/' + c.stockCap +
-        ' · 需 ' + cargoIcon(c.demand.cargo) + esc(N.cargo[c.demand.cargo].name) + ' ×' + c.demand.qty +
-        '</span></div>' + tierBar(c.tier) + tierBadge(c.tier) +
-        '<button class="buy" data-city="' + c.id + '"' + (st.cash >= c.price ? '' : ' disabled') + '>' +
-        num(c.price) + '</button></div>';
+        cargoIcon(c.produce) + '<div class="name">' + esc(c.name) + '<span class="sub">' + connectionText(c) +
+        '</span><span class="sub">' + info +
+        '</span></div>' + tierBar(c.tier) + tierBadge(c.tier) + tradeButton(c) + '</div>';
     }).join('') : '<span class="empty">暂无线路相邻的可购买站点</span>';
 
     var ti = G.trainIndex(st.train);
@@ -421,10 +581,10 @@
       var cand = unlocked ? null : G.cityCandidates().filter(function (c) { return c.id === id; })[0];
       var tier = tierOf(s);
       var html = '<div class="tip-head"><span class="tip-name">' + esc(s.name) + '</span>' + tierBadge(tier) + '</div>' +
-        '<div class="tip-tier-note">' + TIER_NOTES[tier] + '</div>';
+        teamName(s.owner) + stationFees(s) + '<div class="tip-tier-note">' + TIER_NOTES[tier] + '</div>';
       html += '<div class="tip-row">' + cargoIcon(s.produce) + (cargo ? esc(cargo.name) : '无产出') +
         ' · 库存 ' + s.stock + '/' + s.stockCap + ' · 每月 +' + s.rate + '</div>';
-      var preview = cand ? cand.demand : null;
+      var preview = cand && !s.owner ? cand.demand : null;
       html += '<div class="tip-label">需求 ' + (s.demands.length || (preview ? 1 : 0)) + '/2</div>';
       html += s.demands.length ? s.demands.map(function (d) {
         return '<div class="tip-row">' + cargoIcon(d.cargo) + '需 ' + esc(N.cargo[d.cargo].name) + ' ×' + d.qty +
@@ -432,7 +592,7 @@
       }).join('') : (preview ?
         '<div class="tip-row">' + cargoIcon(preview.cargo) + '需 ' + esc(N.cargo[preview.cargo].name) +
           ' ×' + preview.qty + ' · 买下后生效</div>' : '<div class="dim">暂无需求</div>');
-      if (cand) html += '<div class="tip-foot">可解锁 · ' + num(cand.price) + ' · 与 ' + esc(cand.from) + ' 线路相邻</div>';
+      if (cand) html += '<div class="tip-foot">' + tradeLabel[cand.type] + ' · ' + num(cand.price) + '<br>' + connectionText(cand) + '</div>';
       box.innerHTML = html;
       box.classList.remove('hidden');
     }
@@ -449,6 +609,13 @@
   // ===== 渲染总入口 =====
   function renderAll(st) {
     if (!st) return;
+    if (activeGame !== st) {
+      activeGame = st; rivalOrders = false; selectedCity = null; lastEvent = null;
+      lastMonth = null; lastCash = null;
+      el('standings').classList.add('hidden');
+      el('station-card').classList.add('hidden');
+    }
+    hideStationTip();
     var e = G.estimate();
     var task = focusTask(st, e);
     if (lastStage !== null && lastStage !== task.stage) tempLedger = false;
@@ -460,12 +627,38 @@
     }
     renderStats(st); renderDemandBoard(st); renderDispatch(st, e);
     renderOwnedStations(st); renderFleetOwned(st); renderShop(st); renderLedger(st); renderTimeline(st);
-    renderFocus(st, task); syncPanels(task);
+    renderFocus(st, task); syncPanels(task); renderRivals(st);
     if (lastCash !== null && st.cash !== lastCash) cashFloat(st.cash - lastCash);
     lastMonth = st.month; lastCash = st.cash; lastStage = task.stage;
   }
 
   function bind() {
+    var key = document.createElement('div');
+    key.id = 'team-key';
+    el('legend').appendChild(key);
+    el('contest-score').onclick = el('contest-rank').onclick = openRank;
+    el('ranking-close').onclick = function () { el('standings').classList.add('hidden'); };
+    el('ranking-reset').onclick = function () { el('reset').click(); };
+    el('rivals-toggle').onclick = function () {
+      var hidden = el('rival-list').classList.toggle('hidden');
+      this.setAttribute('aria-expanded', String(!hidden));
+      this.textContent = 'AI 对手 ' + (hidden ? '▸' : '▾');
+    };
+    el('contest-view').onclick = function () { showStationCard(null); global.GameMap.resetView(); };
+    el('contest-log').onclick = function () {
+      var hidden = el('rival-events').classList.toggle('hidden');
+      this.setAttribute('aria-expanded', String(!hidden));
+    };
+    el('rivals').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-locate]');
+      if (b) showStationCard(b.getAttribute('data-locate'), true);
+    });
+    el('demand-scope').onclick = function (e) {
+      var b = e.target.closest('[data-scope]');
+      if (!b) return;
+      rivalOrders = b.getAttribute('data-scope') === 'ai';
+      renderDemandBoard(G.state);
+    };
     el('demand-board').onclick = function (e) {
       var b = e.target.closest('[data-order]');
       if (b) G.acceptOrder(b.getAttribute('data-order'));
@@ -516,6 +709,7 @@
     el('reset').onclick = function () {
       if (!global.confirm('重置会清空当前进度并回到第 1 月，确定继续？')) return;
       if (autoTimer) { clearInterval(autoTimer); autoTimer = null; el('auto').textContent = '自动运行'; el('auto').classList.remove('running'); }
+      showStationCard(null); el('ranking-close').click();
       G.reset(); hideStationTip(); resetPanels(); toast('已重置到第 1 月');
     };
     el('auto').onclick = function () {
@@ -541,16 +735,26 @@
       var r = e.target.closest('[data-trip]');
       if (r && global.GameMap.followTrip) global.GameMap.followTrip(r.getAttribute('data-trip'));
     };
-    el('city-shop').onclick = function (e) {
-      var b = e.target.closest('[data-city]');
-      if (b) { G.buyCity(b.getAttribute('data-city')); return; }
+    el('city-shop').onclick = el('station-card').onclick = function (e) {
+      var b = e.target.closest('[data-trade]'), order = e.target.closest('[data-order]');
+      if (b) {
+        var trade = b.getAttribute('data-trade'), id = b.getAttribute('data-city');
+        if (trade === 'buy') G.buyCity(id);
+        else if (trade === 'takeover') G.takeover(id);
+        else if (trade === 'redeem') G.redeem(id);
+        return;
+      }
+      if (order) {
+        showStationCard(null);
+        G.acceptOrder(order.getAttribute('data-order'));
+        pulse('#draft-orders');
+        return;
+      }
+      if (e.target.closest('[data-close-card]')) showStationCard(null);
       var f = e.target.closest('[data-focus-city]');
-      if (!f || !global.GameMap.focusStation) return;
-      var id = f.getAttribute('data-focus-city');
-      global.GameMap.focusStation(id);
-      toast('已定位到 ' + G.station(id).name + ' · 看地图上的橙色虚线框');
+      if (f) showStationCard(f.getAttribute('data-focus-city'), true);
     };
-    Array.prototype.forEach.call(document.querySelectorAll('.tabs'), function (box) {
+    Array.prototype.forEach.call(document.querySelectorAll('.tabs[data-tabs]'), function (box) {
       box.onclick = function (e) {
         var b = e.target.closest('[data-tab]'); if (!b) return;
         switchTab(box.getAttribute('data-tabs'), b.getAttribute('data-tab'));
@@ -572,7 +776,7 @@
     el('owned-stations-list').onclick = function (e) {
       var b = e.target.closest('[data-station-id]'); if (!b) return;
       var id = b.getAttribute('data-station-id');
-      if (global.GameMap.focusStation) global.GameMap.focusStation(id);
+      showStationCard(id,true);
     };
     el('train-shop').onclick = function (e) {
       var b = e.target.closest('[data-train]'); if (b) G.buyTrain(b.getAttribute('data-train'));
@@ -614,6 +818,11 @@
       var tag = (ae.tagName || '').toLowerCase();
       var blocked = tag === 'input' || tag === 'select' || tag === 'textarea' || tag === 'button' ||
         (ae.classList && (ae.classList.contains('panel-head') || ae.classList.contains('tabs')));
+      if (!el('standings').classList.contains('hidden')) {
+        if (e.key === 'Escape') el('ranking-close').click();
+        return;
+      }
+      if (e.key === 'Escape' && selectedCity) { showStationCard(null); return; }
       var modal = el('start-screen') && !el('start-screen').classList.contains('hidden');
       if (e.key === ' ' && !blocked && !modal) {
         e.preventDefault(); G.advance(); return;
@@ -642,7 +851,7 @@
     setInterval(updateTicks, 90);
   }
 
-  global.UI = { init: init, toast: toast, showStationTip: showStationTip, hideStationTip: hideStationTip,
-    focusAction: focusAction, resetPanels: resetPanels, focusTask: focusTask, syncPanels: syncPanels };
+  global.UI = { init: init, toast: toast, showStationCard:showStationCard, showStationTip: showStationTip, hideStationTip: hideStationTip,
+    focusAction: focusAction, revealTarget: revealTarget, resetPanels: resetPanels, focusTask: focusTask, syncPanels: syncPanels };
   init();
 })(window);

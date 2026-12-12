@@ -15,6 +15,7 @@
       <span>火车大亨<span class="brand-en"> / TRAIN TYCOON</span></span>
       <span class="ver">v0.1 原型</span>
     </div>
+    <button class="mini hidden" id="contest-score" title="查看各方城数、净资产和排名"></button>
     <div class="stats" id="stats"></div>
     <span id="cash-float" class="cash-float"></span>
   </header>
@@ -62,10 +63,21 @@
     </section>
 
     <aside class="side">
+      <section class="panel hidden" id="rivals" aria-label="AI 对手">
+        <div class="rivals-head">
+          <button id="rivals-toggle" aria-expanded="true">AI 对手 ▾</button>
+          <button class="mini" id="contest-view">全图</button>
+          <button class="mini" id="contest-log" aria-expanded="false">动态</button>
+          <button class="mini" id="contest-rank">排名</button>
+        </div>
+        <div id="rival-list"></div>
+        <div id="rival-events" class="hidden"></div>
+      </section>
       <div class="panel" data-panel="orders" data-stage="1">
         <div class="panel-head" tabindex="0" role="button" aria-expanded="true"><span>01 / 需求板</span><span class="panel-tag">ORDERS</span></div>
         <div class="panel-body">
           <div class="field-label">待满足需求 <span class="dim" id="demand-count">按截止月排序</span></div>
+          <div class="tabs" id="demand-scope"></div>
           <div class="orders-head" id="orders-head"></div>
           <div class="orders" id="demand-board"></div>
         </div>
@@ -101,7 +113,7 @@
         <div class="panel-body">
           <div class="tabs" data-tabs="stations">
             <button class="tab on" data-tab="owned">已有站点</button>
-            <button class="tab" data-tab="buy">可购买站点</button>
+            <button class="tab" data-tab="buy">买站 / 买断 / 赎回</button>
           </div>
           <div class="shop" id="owned-stations-list"></div>
           <div class="shop hidden" id="city-shop"></div>
@@ -149,12 +161,23 @@
 </div>
 
 <div id="station-tip" class="station-tip hidden"></div>
+<div id="station-card" class="station-card hidden"></div>
+<div id="standings" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="standings-title">
+  <div class="ranking-box">
+    <div class="start-head" id="standings-title"></div>
+    <div id="ranking-table"></div>
+    <div class="ranking-actions">
+      <button id="ranking-reset" class="mini">重新开局</button>
+      <button id="ranking-close" class="primary">返回地图</button>
+    </div>
+  </div>
+</div>
 
 <div id="start-screen" class="overlay">
   <div class="start-box">
     <div class="start-head"><span class="brand-mark">▦</span> 选择基地 <span class="ver">开局</span></div>
-    <div class="start-sub">一座城起家：买城买车，接单派车赚差价 <button class="mini" id="start-help-toggle">说明 ⌄</button></div>
-    <div id="start-help" class="start-help hidden">默认按 IP 所在地推荐周边单线小站作基地，也可搜索任意站点；下方另备东南西北四座预设小城。开局只有基地一座城与 10000 资金，先在站点面板买相邻城、在升级面板买列车 → 需求板接单 → 发车交付，再按距离逐站扩张。</div>
+    <div class="start-sub">一座城起家，与 3 家 AI 铁路公司争夺站点 <button class="mini" id="start-help-toggle">说明 ⌄</button></div>
+    <div id="start-help" class="start-help hidden">选择推荐基地或搜索任意车站。开局有 10,000 起步资金，先买相邻站点和列车，再接单发货。点「AI 对手」里的下月目标可提前布局。借用对手的站点需支付租费，失去的站点可以赎回。赛期最长 60 个月，按净资产排名。</div>
     <div class="start-extra">
       <div class="start-col">
         <div class="field-label">根据 IP 所在地推荐</div>
@@ -185,6 +208,7 @@
 <script src="vendor/maplibre-gl.js"></script>
 <script src="data/network.js"></script>
 <script src="src/rail.js"></script>
+<script src="src/territory.js"></script>
 <script src="src/game.js"></script>
 <script src="src/map.js"></script>
 <script src="src/ui.js"></script>

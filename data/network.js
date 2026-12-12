@@ -133,6 +133,19 @@
     }
   ];
 
+  // 对手按实际站名匹配，坐标用于辨认同名站。阵营颜色在分配席位时固定。
+  var AI_BASES = [
+    ['liao','锦州','辽西铁路',121.14,41.12], ['song','双城堡','松江铁路',126.29,45.39],
+    ['hexi','武威','河西铁路',102.62,37.90], ['shu','遂宁','蜀中铁路',105.54,30.55],
+    ['yue','韶关东','粤北铁路',113.60,24.80], ['gan','赣州','赣南铁路',114.96,25.82],
+    ['jin','大同','晋北铁路',113.30,40.12], ['gui','贵港','西江铁路',109.61,23.10],
+    ['lu','胶州北','胶东铁路',120.05,36.40], ['min','三明北','闽中铁路',117.80,26.38],
+    ['dian','玉溪','滇中铁路',102.51,24.34], ['jiang','盐城','沿海铁路',120.18,33.37],
+    ['meng','包头东','草原铁路',110.02,40.57], ['mu','牡丹江','镜泊铁路',129.61,44.59],
+    ['long','天水南','陇东铁路',105.85,34.55], ['xiang','襄阳','汉江铁路',112.15,32.06],
+    ['qihe','齐河','鲁北铁路',116.86,36.84]
+  ].map(function (r) { return { id:r[0], name:r[1], title:r[2], lon:r[3], lat:r[4] }; });
+
   // 全国 GTFS 真实站点：作为按距离解锁/经营的小站点
   // 货流按最近枢纽继承并交错翻转，让同一圈小站点之间也能形成顺向货流
   var REAL = [], realById = {};
@@ -142,17 +155,9 @@
     // 车次停靠次数 ≤2 视为「单线小站」，用于 IP 推荐基地
     var stops = feed.stations || [], trips = new Float32Array(stops.length);
     var rail = global.NETWORK.rail = geo ? global.NETWORK.createRailGraph(geo, stops) : null;
-    // 同一车次里相邻停靠的站点互为「线路相邻」，用于可购买站点判定
-    var lineAdj = [];
+    // 时刻表只用于统计停站次数。可扩张的邻站由实际轨道和道岔决定。
     (feed.trips || []).forEach(function (t) {
-      var ss = t[4] || [];
       (t[4] || []).forEach(function (r) { if (r && r[0] < trips.length) trips[r[0]]++; });
-      for (var k = 1; k < ss.length; k++) {
-        var a = ss[k - 1] && ss[k - 1][0], b = ss[k] && ss[k][0];
-        if (a === undefined || b === undefined || a === b || a >= stops.length || b >= stops.length) continue;
-        (lineAdj[a] || (lineAdj[a] = {}))[b] = 1;
-        (lineAdj[b] || (lineAdj[b] = {}))[a] = 1;
-      }
     });
     // 按重要度分位数定级：importance 降序 + idx 升序后按位置索引切分，
     // 前 5% 枢纽 / 之后 15% 一般站 / 其余小站，同快照一致且并列不漂移
@@ -172,12 +177,15 @@
         if (d < bd) { bd = d; best = h; bestIdx = hi; }
       });
       var tier = tierOf[i], rate = rateForTier(tier);
+      var neighborKm = rail ? rail.nextStations('g' + i) : {};
       var st = { id:'g' + i, name:String(r[0]), lon:lon, lat:lat, tier:tier,
         produce:CARGO_IDS[(i + bestIdx) % CARGO_IDS.length],
         rate:rate, stock:rate * 3, stockCap:rate * 3, demands:[],
-        hub:best.id, idx:i, real:true, importance:trips[i],
+        hub:best.id, idx:i, real:true, importance:trips[i], owner:null,
         singleLine:trips[i] > 0 && trips[i] <= 2,
-        neighbors:Object.keys(lineAdj[i] || {}).map(Number) };
+        neighborKm:neighborKm,
+        neighbors:Object.keys(neighborKm).map(function (id) { return Number(id.slice(1)); }) };
+      st.defaultProduce = st.produce;
       REAL.push(st); realById[st.id] = st;
     });
     return REAL;
@@ -213,6 +221,8 @@
     cargo: CARGO,
     trains: TRAINS,
     bases: BASES,
+    AI_BASES: AI_BASES,
+    factionColors: ['#47e3c4','#ff8878','#75baff','#ffcf56'],
     real: REAL, realById: realById, registerNational: registerNational,
     outline: OUTLINE,
     buildFromGtfs: buildFromGtfs

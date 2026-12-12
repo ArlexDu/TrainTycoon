@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 globalThis.window = globalThis;
 await import('../data/network.js');
 await import('../src/rail.js');
+await import('../src/territory.js');
 await import('../src/game.js');
 const N = window.NETWORK, G = window.Game;
 const read = file => JSON.parse(readFileSync(new URL('../data/national/' + file, import.meta.url)));
@@ -22,6 +23,15 @@ assert.deepEqual(toy.route(['g1','g0','g1']).points, [b,q,p,a,p,q,b]);
 assert.ok(N.railPosition(toy.route(['g0','g1']), 0.5)[1] > 30.09);
 assert.equal(toy.route(['g0','g1','g2']), null);
 assert.equal(toy.route(['g0','unknown']), null);
+assert.deepEqual(Object.keys(toy.nextStations('g0')),['g1']);
+// 道岔的两条支线均应开放。A 到 C 存在长绕线，实际最短路经 B，不得直接买 C。
+const fork = N.createRailGraph({
+  stations:{ A:a, B:b, C:[111.3,30], D:[110.3,30.3] },
+  features:[[a,p],[p,b],[p,[110.3,30.3]],[b,[111.3,30]],[a,[110,31],[111.3,30]]]
+    .map(coordinates => ({geometry:{coordinates}}))
+}, ['A','B','C','D'].map(code => [code,0,0,code]));
+assert.deepEqual(Object.keys(fork.nextStations('g0')).sort(),['g1','g3']);
+assert.deepEqual(fork.route(['g0','g2']).passed,['g0','g1','g2']);
 
 G.init('east');
 assert.equal(G.pathBetween('g0','g1'), null);
@@ -32,6 +42,41 @@ const id = name => N.real.find(s => s.name === name).id;
 assert.equal(G.state.home, id('镇江'));
 assert.equal(N.real.filter(s => rail.point(s.id)).length, Object.keys(geo.stations).length);
 assert.equal(G.searchStations('衡水南')[0].onRail, false);
+
+// 快车能直达扎兰屯，经营仍须逐站买入。齐齐哈尔南与榆树屯之间没有连续停靠的车次。
+G.init('north');
+const chain = '齐齐哈尔 齐齐哈尔南 榆树屯 昂昂溪 富拉尔基 虎尔虎拉 龙江 碾子山 成吉思汗 扎兰屯'.split(' ').map(id);
+assert.deepEqual(G.pathBetween(chain[0],chain.at(-1)),chain);
+assert.deepEqual(G.cityCandidates().map(c => c.name).sort(),['高头','齐齐哈尔南'].sort());
+for (let i=1; i<chain.length; i++) {
+  const opts = G.cityCandidates(), next = opts.find(c => c.id === chain[i]);
+  assert.equal(next?.fromId,chain[i-1]);
+  assert.equal(next.km,Math.round(rail.distance(next.fromId,next.id)));
+  const cash = G.state.cash;
+  for (const later of chain.slice(i+1)) {
+    assert.ok(!opts.some(c => c.id === later));
+    assert.equal(G.buyCity(later),false);
+    assert.equal(G.state.cash,cash);
+  }
+  assert.ok(G.buyCity(next.id));
+  assert.equal(G.state.cash,cash-next.price);
+}
+G.init('north');
+assert.equal(G.buyCity(id('富裕')),false);
+assert.ok(G.buyCity(id('高头')));
+assert.ok(G.cityCandidates().some(c => c.id === id('冯屯')));
+
+// 大连与唯一邻站大连北的默认产出相同，首单仍应能由一次买站完成。
+const dalian = G.station(id('大连')), original = dalian.produce;
+G.init(dalian.id);
+assert.deepEqual(G.cityCandidates().map(c => c.name),['大连北']);
+assert.notEqual(dalian.demands[0].cargo,dalian.produce);
+assert.ok(G.buyCity(id('大连北')));
+G.buyFacility('locomotive');
+G.acceptOrder(dalian.demands[0].id);
+assert.ok(G.estimate().valid);
+G.reset('north');
+assert.equal(dalian.produce,original);
 
 function checkRoute(stops, route) {
   const { points, cumulative, km, stopKm, intervals } = route;
@@ -80,7 +125,8 @@ for (const base of N.bases) {
 G.reset('east');
 G.buyCity(id('仙林'));
 G.buyFacility('locomotive');
-const order = G.station(G.state.home).demands[0];
+const fromXianlin = () => G.station(G.state.home).demands.find(d => d.cargo === G.station(id('仙林')).produce);
+const order = fromXianlin();
 G.acceptOrder(order.id);
 const direct = G.estimate();
 G.addVia(id('大港南'));
@@ -116,7 +162,8 @@ assert.equal(G.state.ledger.gross, plan.revenue);
 G.reset('east');
 G.buyCity(id('仙林'));
 G.buyFacility('locomotive');
-const longOrder = G.station(G.state.home).demands[0];
+const longOrder = fromXianlin();
+longOrder.qty = 2;
 longOrder.reward = 5000;
 G.acceptOrder(longOrder.id);
 G.addVia(id('徐州'));
@@ -126,4 +173,4 @@ G.advance();
 assert.equal(G.state.ledger.gross, 0);
 G.advance();
 assert.equal(G.state.ledger.gross, 5000);
-console.log('铁路寻路、双向拼接、四基地首单、多站派车、断路与分月交付通过');
+console.log('铁路寻路、逐站扩张、四基地及尽头站首单、多站派车、断路与分月交付通过');

@@ -11,19 +11,24 @@
   var STEPS = [
     {
       title: '① 买第一座城',
-      body: '开局只有基地与 10000 资金，先在站点面板买相邻城。',
+      body: '沿铁路逐站扩张。在站点面板买下能为基地首单供货的邻站。',
       focus: '#city-shop', goal: '目标：买下第一座城市，列车也需购买',
       check: function (st) { return st.cities.length >= 2; }
     },
     {
       title: '② 买第一台车',
-      body: '在财富与升级里购入列车，车厢数由车型决定。',
+      body: '在车辆面板的「购买车辆」里购入列车，车厢数由车型决定。',
       focus: '#facility-shop', goal: '买车后即可接单发车'
     },
     {
       title: '③ 接单发车',
       body: '需求板接一条需求，派车面板确认发车。',
       focus: '#demand-board', goal: '跟着主任务条继续推进结算'
+    },
+    {
+      title: '④ 看领地与租费',
+      body: '彩环表示站点归属。点 AI 的下月目标可定位和抢先购买。对手站也能接单，经过要付过路费，交付还需分成。',
+      focus: '#rivals', goal: '失去的站可以赎回。点排名查看四方净资产。'
     }
   ];
 
@@ -119,6 +124,7 @@
 
   function setFocus(sel) {
     if (focusEl) focusEl.classList.remove('tut-focus');
+    if (sel) global.UI.revealTarget(sel);
     focusEl = sel ? document.querySelector(sel) : null;
     if (focusEl) focusEl.classList.add('tut-focus');
   }
@@ -158,6 +164,7 @@
   function close() {
     step = -1;
     el('tutorial').classList.add('hidden');
+    el('focus-bar').classList.remove('is-muted');
     setFocus(null);
   }
   function next() {
