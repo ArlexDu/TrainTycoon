@@ -156,7 +156,7 @@
   function emit() {
     if (state) {
       contest.validate();
-      state.suggestion = ops.suggest(demandById(state.selectedOrder));
+      ops.refreshOrders();
     }
     listeners.forEach(function (f) { f(state); });
   }
@@ -434,6 +434,11 @@
     out.profit = out.revenue - out.cost - out.toll - out.share;
     out.duration = Math.round(km / (80 * tr.speed) * 10) / 10;
     out.etaMonth = Math.max(1, Math.ceil(km / (600 * tr.speed)));
+    // 多站卸货按各自的到站月份判断交期，首单教学和需求板共用这个预估。
+    out.lateLoad = loads.filter(function (l) {
+      var months = Math.max(1, Math.ceil(route.stopKm[l.dropIndex] / (600 * tr.speed)));
+      return state.month + months - 1 > Math.min(demandById(l.orders[0]).due,state.monthLimit);
+    })[0] || null;
     var electricOk = !tr.electricOnly || state.cities.length >= 12;
     out.valid = true;
     if (!electricOk) { out.valid = false; out.reason = '动车组需要至少 12 个已解锁站点'; }

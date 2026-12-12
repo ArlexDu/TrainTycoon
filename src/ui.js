@@ -58,9 +58,9 @@
 
   // ===== 当前主任务：由状态纯派生 =====
   var STAGES = {
-    buyCity: { step:1, title:'买下第一座城',     hint:'沿铁路选下一站，优先补足订单货源', targetSel:'#city-shop', actionId:'focus-action', actionText:'去买城 ↑', tone:'normal' },
+    buyCity: { step:1, title:'建设第一个邻站',   hint:'优先建设能为首单供货的邻站', targetSel:'#city-shop', actionId:'focus-action', actionText:'去建站', tone:'normal' },
     buyTrain:{ step:1, title:'买第一台列车',     hint:'财富与升级里购入列车',   targetSel:'#facility-shop', actionId:'focus-action', actionText:'去买车 ↑',       tone:'normal' },
-    accept:  { step:1, title:'接一条需求',       hint:'需求板按截止月排序',     targetSel:'#demand-board',  actionId:'focus-action', actionText:'去接单 ↑',       tone:'normal' },
+    accept:  { step:1, title:'接一条需求',       hint:'先选标有「可发车」的订单',     targetSel:'#demand-board',  actionId:'focus-action', actionText:'去接单 ↑',       tone:'normal' },
     train:   { step:2, title:'选一列空闲列车',   hint:'列车等级决定车厢数',     targetSel:'#train-choice',  actionId:'focus-action', actionText:'去选车 ↑',       tone:'normal' },
     fix:     { step:2, title:'先解决卡点',       hint:'按提示修正派车计划',     targetSel:'#estimate',      actionId:'focus-action', actionText:'去修正 ↑',       tone:'warn' },
     launch:  { step:2, title:'确认发车',         hint:'装载与收益已就绪',       targetSel:'#launch-btn',    actionId:'launch-btn',   actionText:'',        tone:'good' },
@@ -70,9 +70,14 @@
     var stage, hint = '', sel = null;
     if (st.finished) return { stage:'finished', step:3, title:'赛期结束', hint:st.finished.reason,
       actionId:'focus-action', actionText:'查看排名', tone:'good' };
-    var building = Object.keys(st.building);
+    var building = Object.keys(st.building), order = st.orderHints[st.selectedOrder];
+    if (!e.valid && order && order.kind === 'expand' && !st.building[order.guide.path[1]]) {
+      return {stage:'fix',step:2,title:'先接通货源',hint:orderInfo(order).note,
+        actionId:'focus-action',targetSel:'#supply-guide',actionText:'看建站路线',tone:'normal'};
+    }
     if (building.length && !e.valid) return {stage:'building',step:3,
-      title:'施工中 · ' + building.length + ' 站',hint:'推进一月，开通 ' + stationNames(building),
+      title:'施工中 · ' + building.length + ' 站',hint:'推进一月后通车 · ' +
+        building.map(function (id) { return G.station(id).name; }).join('、'),
       actionId:'advance',targetSel:'#advance',tone:'normal'};
     if (st.lines.length && !st.trips.length && !st.draft.orderIds.length && !st.fleet.some(G.available)) {
       return {stage:'lines',step:3,title:'固定线路经营',hint:'推进一月检查货源与订单',actionId:'advance',targetSel:'#advance',tone:'normal'};
@@ -90,7 +95,12 @@
         else if (hint.indexOf('资金') >= 0) sel = '#facility-shop';
       }
     } else if (st.trips.length) stage = 'advance';
-    else if (G.allDemands().length) stage = 'accept';
+    else if (G.allDemands().length) {
+      stage = 'accept';
+      if (!Object.keys(st.orderHints).some(function (id) { return st.orderHints[id].kind === 'ready'; })) {
+        hint = '点需求查看货源，或推进一月等补货';
+      }
+    }
     else { stage = 'advance'; hint = '推进一月刷新订单池'; }
     if (stage === 'train' && !st.fleet.some(G.available)) {
       sel = '#facility-shop';
@@ -134,8 +144,6 @@
     var fa = el('focus-action');
     fa.style.display = task.actionId === 'focus-action' ? '' : 'none';
     fa.textContent = task.actionText || '去处理 ↑';
-    var tut = el('tutorial');
-    el('focus-bar').classList.toggle('is-muted', !!(tut && !tut.classList.contains('hidden')));
   }
 
   // ===== 阶段式侧栏（只切 class，不重建节点） =====
@@ -176,9 +184,9 @@
   function syncPanels(task) {
     var main, second;
     if (task.stage === 'lines') { main = 'lines'; second = 'ledger'; }
-    else if (task.stage === 'building') { main = 'stations'; second = 'dispatch'; }
-    else if (task.stage === 'buyCity') { main = 'stations'; second = 'upgrade'; }
-    else if (task.stage === 'buyTrain') { main = 'upgrade'; second = 'stations'; }
+    else if (task.stage === 'building') { main = 'stations'; second = G.state.draft.orderIds.length ? 'dispatch' : 'orders'; }
+    else if (task.stage === 'buyCity') { main = 'stations'; second = 'orders'; }
+    else if (task.stage === 'buyTrain') { main = 'upgrade'; second = 'orders'; }
     else {
       main = task.step === 1 ? 'orders' : (task.step === 2 ? 'dispatch' : 'ledger');
       second = task.step === 1 ? 'dispatch' : (task.step === 2 ? 'orders' : 'stations');
@@ -380,6 +388,26 @@
   }
 
   // ===== 需求板 =====
+  function orderInfo(h) {
+    if (!h) return {label:'对手站',note:'点选查看租费和分成'};
+    var g = h.guide, src = h.source && G.station(h.source);
+    var place = src ? (src.owner === 'player' ? '' : '借用') + src.name + '装货' : '';
+    switch (h.kind) {
+      case 'moving': return {label:'已在途',note:'无需重复派车'};
+      case 'ready': return {label:'可发车',note:place + ' · ' + (h.units < h.left ? h.units + ' 节' : '单趟') + fmt(h.profit)};
+      case 'train': return {label:'待购车',note:place + ' · 先买一列车'};
+      case 'busy': return {label:'等空车',note:place};
+      case 'building': return {label:'等通车',note:G.station(g.id).name + ' · 第 ' + h.opens + ' 月可装货'};
+      case 'expand':
+        var started = !!G.state.building[g.path[1]];
+        return {label:started ? '建设中' : h.source ? '附近缺货' : '缺货源',
+          note:G.station(g.id).name + ' · 还需建 ' + (g.path.length-1-(started ? 1 : 0)) + ' 站 / ' + num(g.price)};
+      case 'late': return {label:'赶不及',note:'单趟无法按期送达'};
+      case 'blocked': return {label:'暂缓',note:h.reason};
+      case 'loss': return {label:'单趟亏损',note:place + ' · ' + fmt(h.profit)};
+      default: return {label:'缺货源',note:'缺少可达货源或库存'};
+    }
+  }
   function renderDemandBoard(st) {
     var all = G.allDemands();
     var ours = all.filter(function (d) { return G.ownerOf(d.city) === 'player'; });
@@ -387,18 +415,28 @@
     el('demand-scope').innerHTML = '<button class="tab' + (rivalOrders ? '' : ' on') +
       '" data-scope="me">我方 ' + ours.length + '</button><button class="tab' + (rivalOrders ? ' on' : '') +
       '" data-scope="ai">对手 ' + (all.length - ours.length) + '</button>';
-    el('demand-count').textContent = list.length + ' 条 · 按截止月排序';
-    el('orders-head').innerHTML = '<span>货</span><span>目的地</span><span>期限</span><span>报酬</span>';
+    var priority = {ready:0,train:1,busy:2,building:3,expand:4,blocked:5,missing:6,loss:7,late:8,moving:9};
+    function rank(d) { return st.orderHints[d.id] ? priority[st.orderHints[d.id].kind] : 10; }
+    if (!rivalOrders) list.sort(function (a,b) { return rank(a)-rank(b) || a.due-b.due; });
+    var ready = list.filter(function (d) { return rank(d) === 0; }).length;
+    el('demand-count').textContent = list.length + ' 条 · ' + (rivalOrders ? '按截止月排序' : '当前可发 ' + ready + ' 条');
+    el('orders-head').innerHTML = '<span>货物与目的地</span><span>整单报酬 / 期限</span>';
     el('demand-board').innerHTML = list.length ? list.map(function (d) {
-      var c = N.cargo[d.cargo];
+      var c = N.cargo[d.cargo], h = st.orderHints[d.id], info = orderInfo(h);
+      var on = st.draft.orderIds.indexOf(d.id) >= 0;
       var cls = 'order-item' + (st.selectedOrder === d.id ? ' sel' : '') +
-        (st.draft.orderIds.indexOf(d.id) >= 0 ? ' on' : '') +
-        (d.due - st.month <= 2 ? ' urgent' : '');
-      return '<div class="' + cls + '" data-order="' + d.id + '" title="' + esc(c.name) + ' ×' + d.qty +
-        ' → ' + esc(d.cityName) + ' · ' + termText(d.due, st.month) + '">' +
-        cargoIcon(d.cargo) +
-        '<span class="oi-name">' + (rivalOrders ? marker(G.actor(G.ownerOf(d.city))) : '') + esc(c.short) + '×' + d.qty + ' <span class="dim">' + esc(d.cityName) + '</span></span>' +
-        '<span class="oi-meta">' + termText(d.due, st.month) + ' · +' + num(d.reward) + '</span></div>';
+        (on ? ' on' : '') + (d.due - st.month <= 2 ? ' urgent' : '');
+      var note = st.finished ? '本局已结算' : esc(info.note);
+      return '<button class="' + cls + '" data-order="' + d.id + '" aria-pressed="' + on + '"' +
+        (st.finished || (h && !h.left) ? ' disabled' : '') +
+        ' title="' + esc(c.name) + ' ×' + d.qty + ' → ' + esc(d.cityName) + ' · ' + note + '">' +
+        '<span class="oi-line">' + cargoIcon(d.cargo) + '<span class="oi-name">' +
+        (rivalOrders ? marker(G.actor(G.ownerOf(d.city))) : '') + esc(c.name) + ' ×' + d.qty + ' → ' +
+        esc(d.cityName) + '</span><b>+' + num(d.reward) + '</b></span>' +
+        '<span class="oi-line"><span class="oi-status ' + (h ? h.kind : '') + '">' +
+        (st.finished ? '结束' : (on ? '✓ ' : '') + info.label) +
+        '</span><span class="oi-note">' + note + '</span><span class="oi-meta">' +
+        termText(d.due, st.month) + '</span></span></button>';
     }).join('') : '<span class="focus-guide" data-focus-target="#advance">暂无需求 · 推进一月刷新 ↑</span>';
   }
 
@@ -446,9 +484,13 @@
         esc(o ? G.station(o.city).name : '') + '</span><span class="dim">欠 ' + (o ? o.qty : '—') + '</span></div>';
     }).join('') : '<span class="empty">选择订单后自动分配车厢</span>';
 
-    var verdict = e.valid ? '✓ 可发车 · 预计净收益 ' + fmt(e.profit)
-      : '✕ ' + (e.reason || '接单后在此预览装载与收益');
-    var html = '<div class="est-verdict ' + (e.valid ? 'ok' : 'bad') + '">' + esc(verdict) + '</div>' +
+    var hint = st.orderHints[st.selectedOrder], waiting = !e.valid && hint && hint.kind === 'building';
+    var verdict = e.valid ? '✓ 可发车 · 单趟预计 ' + fmt(e.profit)
+      : !d.orderIds.length ? '点选需求，查看装货站和预计收益'
+      : waiting ? orderInfo(hint).note : hint && hint.kind === 'expand' ? '先按上方路线建设货源站'
+      : '✕ ' + e.reason;
+    var tone = e.valid ? 'ok' : !d.orderIds.length || waiting || st.suggestion ? 'pending' : 'bad';
+    var html = '<div class="est-verdict ' + tone + '">' + esc(verdict) + '</div>' +
       '<button class="est-toggle" id="est-toggle">明细 ' + (estDetailOpen ? '⌃' : '⌄') + '</button>' +
       '<div class="est-detail' + (estDetailOpen ? '' : ' hidden') + '" id="est-detail">';
     if (e.stops.length) {
@@ -472,10 +514,11 @@
     el('estimate').innerHTML = html;
 
     var reason = (!e.valid && e.reason && d.orderIds.length) ? e.reason : '';
-    el('launch-reason').textContent = reason ? '✕ ' + reason : '';
-    el('launch-btn').title = reason;
+    el('launch-reason').textContent = waiting ? '通车后即可派车，无需重复建站' :
+      e.lateLoad ? G.station(e.lateLoad.city).name + '这单赶不上交期，建议移出' : '';
+    el('launch-btn').title = waiting ? verdict : reason;
     el('launch-btn').disabled = !!st.finished || !e.valid;
-    el('launch-btn').textContent = '确认发车' + (e.valid ? '（成本 ' + num(e.cost) + '）' : '');
+    el('launch-btn').textContent = waiting ? '等待货源站通车' : '确认发车' + (e.valid ? '（成本 ' + num(e.cost) + '）' : '');
 
     el('fleet-count').textContent = st.trips.length + ' 在途 / ' + st.fleet.length + ' 列';
     el('fleet-toggle').textContent = '在途 ' + st.trips.length + ' 列 · 管理 ' + (fleetOpen ? '⌃' : '⌄');
@@ -572,7 +615,8 @@
       (g.late ? ' · 赶不上本单，仅供后续布局' : ' · 未扣建站和维护费') + '</div>' +
       (cost ? '<button class="mini guide-build" data-build="' + first + '"' +
         (st.cash < cost.price ? ' disabled' : '') + '>先建 ' + esc(cost.name) + ' · ' + num(cost.price) +
-        (st.cash < cost.price ? ' · 资金不足' : '') + '</button>' : '<div class="pos">施工中 · 推进一月后通车</div>');
+        (st.cash < cost.price ? ' · 资金不足' : '') + '</button>' :
+        '<button class="mini guide-build" data-open-station>推进一月 · ' + esc(G.station(first).name) + '通车</button>');
   }
 
   var editor = null;
@@ -645,6 +689,7 @@
     el('supply-guide').onclick = function (e) {
       var b = e.target.closest('[data-build]');
       if (b) G.buyCity(b.getAttribute('data-build'));
+      else if (e.target.closest('[data-open-station]')) G.advance();
       else if (e.target.closest('[data-show-path]')) global.GameMap.showSupply(G.state.suggestion.path);
     };
     el('service-shortcut').onclick = function () { openLines(); };

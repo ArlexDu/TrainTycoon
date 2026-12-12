@@ -21,6 +21,21 @@
   </header>
 
   <div id="focus-bar" class="focus-bar">
+    <section id="tutorial" class="tutorial hidden" aria-label="首单教学">
+      <div class="tut-head">
+        <b>首单教学</b>
+        <div id="tut-step"></div>
+        <button id="tut-skip">跳过教程</button>
+      </div>
+      <div class="tut-line">
+        <div aria-live="polite" aria-atomic="true">
+          <strong id="tut-title"></strong>
+          <span id="tut-body"></span>
+        </div>
+        <button class="mini hidden" id="tut-extra"></button>
+        <button class="primary" id="tut-next"></button>
+      </div>
+    </section>
     <span class="fb-steps" id="fb-steps"></span>
     <span class="fb-title" id="fb-title"></span>
     <span class="fb-hint" id="fb-hint"></span>
@@ -116,7 +131,7 @@
           <div id="construction"></div>
           <div class="tabs" data-tabs="stations">
             <button class="tab on" data-tab="owned">已有站点</button>
-            <button class="tab" data-tab="buy">买站 / 买断 / 赎回</button>
+            <button class="tab" data-tab="buy">建站 / 买断 / 赎回</button>
           </div>
           <div class="shop" id="owned-stations-list"></div>
           <div class="shop hidden" id="city-shop"></div>
@@ -228,14 +243,6 @@
       <button class="btn-soft" id="start-btn" disabled>开始经营 ▶</button>
     </div>
   </div>
-</div>
-
-<div id="tutorial" class="tutorial hidden">
-  <div class="tut-head"><span id="tut-step">01 / 03</span><button id="tut-skip">跳过教程</button></div>
-  <div class="tut-title" id="tut-title"></div>
-  <div class="tut-body" id="tut-body"></div>
-  <div class="tut-goal" id="tut-goal"></div>
-  <button class="btn-soft" id="tut-next">下一步 ▶</button>
 </div>
 
 <script src="vendor/maplibre-gl.js"></script>

@@ -19,11 +19,9 @@
     }
 
     // 用建设费作边权，从所有可开工的邻站同时搜索，正在建设的第一段已付款。
-    function suggest(d) {
+    function suggest(d,now,current) {
       if (!d || st.finished || !N.rail || !outstanding(d)) return null;
       var single = {orderIds:[d.id],stops:[]};
-      var now = rules.source(d.cargo,d.city);
-      var current = now && rules.plan(single,now,true);
       if (current && current.profit > 0 && now.owner === 'player') return null;
       var queue = [], best = {}, found = [], examined = 0;
       function push(id,path,price,paid) {
@@ -64,9 +62,69 @@
       }
       found.sort(function (a,b) {
         return Number(a.late)-Number(b.late) || Number(a.profit <= 0)-Number(b.profit <= 0) ||
+          (d.id === 'D1' ? a.path.length-b.path.length : 0) ||
           (a.price-a.profit)-(b.price-b.profit) || a.km-b.km;
       });
       return found[0] || null;
+    }
+
+    // 单笔订单按实际派车规则预览。只保留展示用的数字，不在需求板里保留整条轨道几何。
+    function orderHint(d,idle) {
+      var left = outstanding(d);
+      if (!left) return {kind:'moving',left:0};
+      var source = rules.source(d.cargo,d.city);
+      var plan = source && rules.plan({orderIds:[d.id],stops:[]},source,true);
+      var guide = suggest(d,source,plan);
+      var hint = {left:left,source:source && source.id,guide:guide,profit:plan && plan.profit,
+        units:plan && plan.units,reason:plan && plan.reason};
+      if (plan && plan.valid && !plan.lateLoad) {
+        hint.kind = idle ? 'ready' : st.fleet.length ? 'busy' : 'train';
+      } else if (guide && st.building[guide.id] && !guide.late && guide.profit > 0) {
+        hint.kind = 'building';
+        hint.opens = st.building[guide.id].opens;
+      } else if (plan && plan.profit > 0 && !plan.valid) {
+        hint.kind = 'blocked';
+      } else if (guide && !guide.late && guide.profit > 0) {
+        hint.kind = 'expand';
+      } else if ((plan && plan.valid) || (guide && guide.late)) {
+        hint.kind = 'late';
+      } else if (plan) {
+        hint.kind = 'loss';
+      } else {
+        hint.kind = 'missing';
+      }
+      return hint;
+    }
+    // 首单还留有空车厢时，只建议能同时按期交付、且不减少首单装载量的拼单。
+    function extraLoad(hints) {
+      var draft = st.draft;
+      if (draft.orderIds.length !== 1 || draft.orderIds[0] !== 'D1' || draft.stops.length ||
+          !hints.D1 || hints.D1.kind !== 'ready' || !draft.trainId) return null;
+      var best = null;
+      if (hints.D1.units >= G.train(st.train).haul) return null;
+      Object.keys(hints).forEach(function (id) {
+        if (id === 'D1' || hints[id].kind !== 'ready') return;
+        var combined = rules.plan({trainId:draft.trainId,orderIds:['D1',id],stops:[]});
+        if (!combined.valid || combined.lateLoad || combined.profit <= (best ? best.profit : hints.D1.profit)) return;
+        var first = combined.load.filter(function (l) { return l.orders[0] === 'D1'; })[0];
+        if (!first || first.units < hints.D1.units || combined.units <= first.units) return;
+        best = {id:id,units:combined.units-first.units,profit:combined.profit};
+      });
+      return best;
+    }
+    function refreshOrders() {
+      var hints = {}, idle = st.fleet.some(available);
+      if (N.rail && !st.finished) {
+        st.cities.forEach(function (id) {
+          G.station(id).demands.forEach(function (d) { hints[d.id] = orderHint(d,idle); });
+        });
+        // 对手站点可能有数百座，只在玩家选中订单时做详细规划。
+        var selected = G.demandById(st.selectedOrder);
+        if (selected && !hints[selected.id]) hints[selected.id] = orderHint(selected,idle);
+      }
+      st.orderHints = hints;
+      st.extraLoad = extraLoad(hints);
+      st.suggestion = hints[st.selectedOrder] && hints[st.selectedOrder].guide || null;
     }
 
     function available(t) { return !!t && t.status === 'idle' && !t.lineId; }
@@ -133,7 +191,7 @@
             if (!outstanding(d)) return false;
             var e = rules.plan({trainId:id,orderIds:[d.id],stops:line.via},from);
             if (!e.valid) { reason = e.reason; return false; }
-            if (st.month + e.etaMonth - 1 > Math.min(d.due,st.monthLimit)) {
+            if (e.lateLoad) {
               reason = '无法按期送达'; return false;
             }
             rules.launch(e,t,line.id);
@@ -169,7 +227,7 @@
       journal = []; opening = st.cash;
       return ledger;
     }
-    return {suggest:suggest,outstanding:outstanding,available:available,saveLine:saveLine,manageLine:manageLine,
+    return {refreshOrders:refreshOrders,outstanding:outstanding,available:available,saveLine:saveLine,manageLine:manageLine,
       runLines:runLines,items:function () { return journal; },record:record,invest:invest,closeMonth:closeMonth};
   };
 })(window);

@@ -1,36 +1,13 @@
-/* 开局基地选择 + 分步骤新手教程（步骤可要求实际操作才放行） */
+/* 开局选择与随经营状态更新的首单教学 */
 (function (global) {
   'use strict';
   var G = global.Game, N = global.NETWORK;
   function el(id) { return document.getElementById(id); }
   function esc(s) { return String(s).replace(/[&<>"]/g, ''); }
 
-  var selected = null, step = -1, marks = {}, snapshot = null, focusEl = null;
+  var selected = null, active = false, current = null, initialLedger = null, focusEl = null;
   var ipTried = false, userPicked = false, legendShown = false;
-
-  var STEPS = [
-    {
-      title: '① 买第一座城',
-      body: '优先建设标有「首单货源」的邻站。建设需要一个月，点「推进一月」后通车。',
-      focus: '#city-shop', goal: '建成第一个邻站，再买车发货',
-      check: function (st) { return st.cities.length >= 2; }
-    },
-    {
-      title: '② 买第一台车',
-      body: '在车辆面板的「购买车辆」里购入列车，车厢数由车型决定。',
-      focus: '#facility-shop', goal: '买车后即可接单发车'
-    },
-    {
-      title: '③ 接单发车',
-      body: '点订单查看装载与预计收益。缺货时可按沿线建议建站。单程运输还可以保存为固定线路。',
-      focus: '#demand-board', goal: '跟着主任务条继续推进结算'
-    },
-    {
-      title: '④ 看领地与租费',
-      body: '彩环表示站点归属。点 AI 的下月目标可定位和抢先购买。对手站也能接单，经过要付过路费，交付还需分成。',
-      focus: '#rivals', goal: '失去的站可以赎回。点排名查看四方净资产。'
-    }
-  ];
+  var STEPS = ['建站','通车','买车','接单','发车','结算'];
 
   // 统一开局入口：预设小城 id、IP 推荐 / 搜索到的真实站点 id 都可传入
   function begin(id) {
@@ -122,56 +99,170 @@
     select(ip ? ip.getAttribute('data-ip-base') : N.bases[0].id);
   }
 
-  function setFocus(sel) {
+  function amount(n) { return n.toLocaleString('zh-CN'); }
+  function name(id) { return G.station(id).name; }
+  function lesson(step,title,body,button,target,run) {
+    return {step:step,title:title,body:body,button:button,target:target,run:run};
+  }
+  // 教程只提出下一项操作。玩家也可以直接用侧栏或快捷键完成，随后重新按实际进度判断。
+  function nextLesson(st) {
+    var e = G.estimate(), ledger = st.ledger;
+    if (ledger && ledger.gross && ledger !== initialLedger) {
+      return lesson(6,'交付成功，收入 ' + amount(ledger.gross),
+        '扣除本月发车、租费和维护后，经营净利 ' + amount(ledger.total) +
+        '。接下来优先选「可发车」的订单，缺货时点订单看建站路线。',
+        '完成教学，查看账本','#ledger',function () {
+          close(); global.UI.revealTarget('#ledger'); el('ledger').scrollIntoView({block:'nearest'});
+        });
+    }
+    if (e.valid) {
+      var late = e.lateLoad;
+      if (late) return lesson(3,'这趟赶不上交期',name(late.city) + '的' + N.cargo[late.cargo].name +
+        '无法按期送达。可以先移出这单，再选其他需求。','移出这单','#draft-orders',
+        function () { G.removeOrder(late.orders[0]); });
+      var notice = '装载 ' + e.units + '/' + e.cars + ' 节，' + e.km + ' km，单趟预计 +' + amount(e.profit) + '。';
+      if (st.extraLoad) notice += '可再装 ' + st.extraLoad.units + ' 节，拼单后预计 +' + amount(st.extraLoad.profit) + '。';
+      return lesson(4,e.stops.map(name).join(' → '),notice + '月末另扣维护费。','确认发车','#launch-btn',G.dispatch);
+    }
+    if (st.trips.length && (!st.draft.orderIds.length || !st.fleet.some(G.available))) {
+      var t = st.trips[0];
+      return lesson(5,'列车正开往' + name(t.stops[t.stops.length-1]),
+        '点下方在途列车可以跟车。推进月份才会结算运费，货物到站后收到报酬。',
+        '推进一月结算','#advance',G.advance);
+    }
+    if (!st.draft.orderIds.length && st.lines.length && !st.fleet.some(G.available)) {
+      var paused = st.lines.every(function (l) { return l.paused; });
+      if (paused) return lesson(4,'固定线路已暂停','恢复发车后，每月按订单自动装货。暂停期间仍需支付列车维护费。',
+        '查看固定线路','#service-shortcut',function () { el('service-shortcut').click(); });
+      return lesson(5,'已交给固定线路','推进一月，列车会自动匹配订单。没发车时，在固定线路里看原因。',
+        '推进一月结算','#advance',G.advance);
+    }
+    var order = G.demandById(st.selectedOrder) || G.demandById(st.draft.orderIds[0]);
+    var first = st.orderHints.D1;
+    if (!order && first && ['ready','train','building','expand'].indexOf(first.kind) >= 0) {
+      order = G.demandById('D1');
+    }
+    if (!order) {
+      // 首单失效或已送完时仍可从本月能运的订单继续。
+      var choices = G.allDemands().filter(function (d) { return G.stationAvailable(d.city); });
+      ['ready','train','building','expand','busy'].some(function (kind) {
+        order = choices.filter(function (d) {
+          var h = st.orderHints[d.id];
+          return h && h.kind === kind;
+        })[0];
+        return !!order;
+      });
+    }
+    if (!order || !st.orderHints[order.id]) {
+      return lesson(3,'等待可接的订单','每月会补货并刷新需求。优先选择标有「可发车」的订单。',
+        '推进一月','#advance',G.advance);
+    }
+    var h = st.orderHints[order.id], g = h.guide;
+    var cargo = N.cargo[order.cargo].name, destination = name(order.city);
+    var orderText = destination + '需要 ' + h.left + ' 节' + cargo + '。';
+    var inDraft = st.draft.orderIds.indexOf(order.id) >= 0;
+    var localStart = order.id === 'D1' && g && !g.late && g.profit > 0 && g.path.length === 2 &&
+      st.cities.length === 1 && !st.fleet.length;
+    if (h.kind === 'building' || ((h.kind === 'expand' || localStart) && st.building[g.path[1]])) {
+      var job = st.building[g.path[1]], last = job.id === g.id;
+      return lesson(1,name(job.id) + '正在施工，第 ' + job.opens + ' 月通车',
+        orderText + (last ? '建站费已付，通车后才能装货。' : '先等这一站通车，再向' + name(g.id) + '扩建。') +
+        (st.fleet.length ? '已有列车，无需再买。' : ''),
+        '推进一月，等通车','#advance',G.advance);
+    }
+    if (h.kind === 'expand' || localStart) {
+      var c = G.cityCandidates().filter(function (x) { return x.id === g.path[1]; })[0];
+      if (c && c.price <= st.cash) {
+        var note = c.id === g.id ? c.name + '出产' + cargo + '，开工后下月通车。' :
+          '沿 ' + g.path.map(name).join(' → ') + ' 建到货源，预计花费 ' + amount(g.price) + '。';
+        return lesson(0,c.id === g.id ? '先建货源站' : '逐站接通货源',orderText + note,
+          '建设' + c.name + ' · ' + amount(c.price),'#city-shop [data-city="' + c.id + '"]',
+          function () { G.buyCity(c.id); });
+      }
+    }
+    if (h.kind === 'train') {
+      var f = G.facilityList().filter(function (x) { return x.key === 'locomotive'; })[0];
+      if (f && st.cash >= f.price) {
+        var tr = G.train(st.train);
+        return lesson(2,name(h.source) + '已有' + cargo,
+          '买一列' + tr.name + '就够了。每趟最多装 ' + tr.haul + ' 节，每月维护费 ' + amount(G.trainMaintenance()) + '。',
+          '购入' + tr.name + ' · ' + amount(f.price),'#buy-fleet-panel [data-locomotive]:not(:disabled), #buy-fleet-panel [data-facility="locomotive"]',
+          function () { G.buyFacility('locomotive'); });
+      }
+    }
+    if (h.kind === 'ready' && !inDraft) {
+      return lesson(3,'从' + name(h.source) + '运到' + destination,
+        orderText + '点需求就会自动配车。整单报酬 ' + amount(order.reward) + '，发车前可看费用。',
+        '接单 · ' + cargo + ' ×' + h.left,'#demand-board [data-order="' + order.id + '"]',
+        function () { G.acceptOrder(order.id); });
+    }
+    if (h.kind === 'ready' && !st.draft.trainId) {
+      var idle = st.fleet.filter(G.available)[0];
+      return lesson(4,'选择空闲列车','货源和订单都已就绪，先给这趟运输配车。',
+        '选择' + idle.name,'[data-loco="' + idle.id + '"]',function () { G.setDraftTrain(idle.id); });
+    }
+    if (h.kind === 'busy' || h.kind === 'moving') {
+      return lesson(5,h.kind === 'moving' ? '货物已在途' : '暂无空闲列车',
+        '等列车到站后再接单。固定线路占用的列车需要先解散线路才能手动派车。',
+        '推进一月','#advance',G.advance);
+    }
+    if (inDraft) {
+      return lesson(3,'这单可以先放一放',h.kind === 'late' ? '按当前路线赶不上交期，先选其他订单。' :
+        (e.reason || '暂时无法发车') + '。移出派车计划不会取消需求。',
+        '移出这单','#draft-orders',function () { G.removeOrder(order.id); });
+    }
+    return lesson(3,'先看看其他订单','当前资金或运力不足，点需求查看货源和费用。',
+      '查看需求','#demand-board',function () {
+        global.UI.revealTarget('#demand-board'); el('demand-board').scrollIntoView({block:'nearest'});
+      });
+  }
+
+  function highlight(selector,scroll) {
     if (focusEl) focusEl.classList.remove('tut-focus');
-    if (sel) global.UI.revealTarget(sel);
-    focusEl = sel ? document.querySelector(sel) : null;
-    if (focusEl) focusEl.classList.add('tut-focus');
-  }
-
-  function render() {
-    if (step < 0 || step >= STEPS.length) return;
-    var s = STEPS[step], done = !!marks['s' + step];
-    el('tutorial').classList.remove('hidden');
-    el('tut-step').textContent = ('0' + (step + 1)).slice(-2) + ' / ' + ('0' + STEPS.length).slice(-2);
-    el('tut-title').textContent = s.title;
-    el('tut-body').textContent = s.body;
-    el('tut-goal').textContent = (s.check ? (done ? '✓ 完成 · ' : '◻ ') : '') + s.goal;
-    el('tut-goal').className = 'tut-goal' + (done ? ' done' : '');
-    el('tut-next').disabled = !!s.check && !done;
-    el('tut-next').textContent = step === STEPS.length - 1 ? '完成教程 ▶' : '下一步 ▶';
-    setFocus(s.focus);
-  }
-
-  function snapshotState() {
-    var st = G.state;
-    snapshot = { cities: st.cities.length, fleet: st.fleet.length, capacity: st.capacity };
+    focusEl = selector ? document.querySelector(selector) : null;
+    if (!focusEl) return;
+    global.UI.revealTarget(selector);
+    focusEl.classList.add('tut-focus');
+    if (scroll) focusEl.scrollIntoView({block:'nearest'});
   }
   function checkProgress(st) {
-    if (step < 0 || step >= STEPS.length) return;
-    var s = STEPS[step];
-    if (s.check && !marks['s' + step] && s.check(st)) {
-      marks['s' + step] = true;
-      render();
+    if (!active || !st || st.finished) return;
+    var next = nextLesson(st), changed = !current || next.target !== current.target;
+    current = next;
+    el('tut-step').innerHTML = STEPS.map(function (text,i) {
+      return '<span class="' + (i === next.step ? 'now' : i < next.step ? 'done' : '') +
+        '"' + (i === next.step ? ' aria-current="step"' : '') + '>' +
+        (i < next.step ? '✓' : i + 1) + ' ' + text + '</span>';
+    }).join('<i>›</i>');
+    el('tut-title').textContent = next.title;
+    el('tut-body').textContent = next.body;
+    el('tut-next').textContent = next.button;
+    var extra = next.target === '#launch-btn' && st.extraLoad;
+    el('tut-extra').classList.toggle('hidden',!extra && next.step !== 6);
+    if (next.step === 6) el('tut-extra').textContent = '了解 AI 竞争';
+    if (extra) {
+      var add = G.demandById(extra.id);
+      el('tut-extra').textContent = '拼单 · ' + N.cargo[add.cargo].name + '到' + name(add.city);
     }
+    el('tut-skip').textContent = next.step === 6 ? '关闭' : '跳过教程';
+    highlight(next.target,changed);
   }
-
   function start() {
-    step = 0; marks = {};
-    snapshotState();
-    render();
+    var st = G.state;
+    if (!st || st.finished) return;
+    active = true; current = null; initialLedger = st.ledger;
+    el('tutorial').classList.remove('hidden');
+    el('app').classList.add('learning');
+    checkProgress(st);
   }
   function close() {
-    step = -1;
+    active = false; current = null; initialLedger = null;
     el('tutorial').classList.add('hidden');
-    el('focus-bar').classList.remove('is-muted');
-    setFocus(null);
+    el('app').classList.remove('learning');
+    highlight(null);
   }
   function next() {
-    if (step < 0) return;
-    if (step === STEPS.length - 1) { close(); return; }
-    step++;
-    render();
+    if (active && current && G.state && !G.state.finished) current.run();
   }
 
   function init() {
@@ -184,6 +275,16 @@
     };
     el('start-btn').onclick = function () { if (selected) begin(selected); };
     el('tut-next').onclick = next;
+    el('tut-extra').onclick = function () {
+      if (!active) return;
+      if (current.step === 6) {
+        el('tut-title').textContent = '关注对手的下月目标';
+        el('tut-body').textContent = '点目标站可定位并抢先建站。途经对手站要交过路费，送到对手站还要分成。';
+        el('tut-extra').classList.add('hidden');
+        if (el('rival-list').classList.contains('hidden')) el('rivals-toggle').click();
+        highlight('#rivals',true);
+      } else if (G.state.extraLoad) G.acceptOrder(G.state.extraLoad.id);
+    };
     el('tut-skip').onclick = close;
     el('tutorial-btn').onclick = function () { start(); };
     G.onChange(checkProgress);

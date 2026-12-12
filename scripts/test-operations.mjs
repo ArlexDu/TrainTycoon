@@ -40,6 +40,75 @@ function start(mode='standard') {
   G.buyFacility('locomotive');
   return st;
 }
+// 先买车，再同时建两个站。只有齐齐哈尔南能为首单供货，施工期间不能装货。
+{
+  G.init('north');
+  const st = G.state;
+  assert.equal(st.orderHints.D1.kind,'expand');
+  assert.equal(st.orderHints.D1.guide.id,south);
+  assert.equal(st.orderHints.D1.guide.price,450);
+  G.buyFacility('locomotive');
+  assert.ok(G.buyCity(id('高头')));
+  assert.equal(st.orderHints.D1.kind,'expand');
+  assert.equal(st.orderHints.D1.guide.id,south);
+  assert.ok(G.buyCity(south));
+  assert.equal(st.cash,7700);
+  assert.equal(st.orderHints.D1.kind,'building');
+  assert.equal(st.orderHints.D1.opens,2);
+  assert.equal(st.orderHints.D1.guide.price,0);
+  assert.deepEqual(st.draft.orderIds,[]);
+  G.acceptOrder('D1');
+  assert.equal(G.estimate().valid,false);
+  advance();
+  const h = st.orderHints;
+  assert.equal(h.D1.kind,'ready');
+  assert.equal(h.D1.source,south);
+  assert.equal(h.D1.profit,G.estimate().profit);
+  assert.deepEqual(st.extraLoad,{id:'D5',units:2,profit:1585});
+  assert.deepEqual(st.draft.orderIds,['D1']);
+  assert.equal(Object.values(h).filter(x=>x.kind==='ready').length,3);
+  for (const other of [h.D2,h.D3]) {
+    assert.equal(other.kind,'expand');
+    assert.deepEqual(other.guide.path,[south,id('榆树屯'),id('汤池')]);
+    assert.equal(other.guide.price,600);
+  }
+  G.dispatch();
+  assert.equal(st.extraLoad,null);
+  assert.equal(st.orderHints.D1.kind,'moving');
+  assert.equal(st.orderHints.D4.kind,'busy');
+  assert.equal(advance().total,113);
+  assert.equal(st.orderHints.D1,undefined);
+}
+{
+  G.init('north');
+  const st = G.state;
+  G.buyCity(id('高头'));
+  G.buyCity(south);
+  G.buyFacility('locomotive');
+  advance();
+  G.acceptOrder('D1');
+  const suggestion = st.extraLoad;
+  G.addVia(id('长春'));
+  assert.equal(st.extraLoad,null);
+  G.removeVia(0);
+  G.acceptOrder(suggestion.id);
+  assert.equal(G.estimate().profit,suggestion.profit);
+  assert.deepEqual(G.estimate().load.map(x=>x.units),[2,2]);
+  G.dispatch();
+  assert.equal(advance().total,1180);
+  assert.equal(G.demandById('D1'),null);
+  assert.equal(G.demandById(suggestion.id).qty,1);
+}
+{
+  G.init('north');
+  G.acceptOrder('D1');
+  G.buyCity(south);
+  advance();
+  assert.equal(G.state.orderHints.D1.kind,'train');
+  G.buyFacility('locomotive');
+  assert.equal(G.state.orderHints.D1.kind,'ready');
+  assert.ok(G.estimate().valid);
+}
 {
   const st = start();
   G.acceptOrder('D1');
