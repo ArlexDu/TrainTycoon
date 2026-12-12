@@ -28,19 +28,37 @@ function start(mode='standard') {
   G.init('north',mode);
   const st = G.state;
   const c = G.cityCandidates().find(x => x.id === south);
+  const before=G.netWorth();
+  assert.equal(G.buyCity(id('榆树屯')),false);
   assert.ok(G.buyCity(south));
-  assert.equal(G.ownerOf(south),null);
+  assert.equal(G.ownerOf(south),'player');
+  assert.equal(st.month,1);
+  assert.equal(st.citySpent,c.price);
+  assert.equal(G.netWorth(),before-c.price*0.2);
+  assert.equal(G.station(south).demands[0].cargo,c.demand.cargo);
   assert.equal(st.cash,10000-c.price);
   assert.equal(G.buyCity(south),false);
-  assert.equal(G.buyCity(id('榆树屯')),false);
-  assert.ok(!G.cityCandidates().some(x => x.fromId === south));
-  assert.equal(advance().capital,-c.price);
+  assert.equal(st.cash,10000-c.price);
+  assert.ok(G.cityCandidates().some(x => x.fromId === south));
   assert.ok(G.stationAvailable(south));
+  assert.equal(advance().capital,-c.price);
   assert.ok(G.cityCandidates().some(x => x.id === id('榆树屯')));
   G.buyFacility('locomotive');
   return st;
 }
-// 先买车，再同时建两个站。只有齐齐哈尔南能为首单供货，施工期间不能装货。
+// 购站资金不足时不得创建需求、取得所有权或扩展购买范围。
+{
+  G.init('north');
+  const st=G.state, cost=G.cityCandidates().find(c=>c.id===south).price;
+  st.cash=cost-1;
+  assert.equal(G.buyCity(south),false);
+  assert.equal(G.ownerOf(south),null);
+  assert.equal(st.cash,cost-1);
+  assert.equal(st.citySpent,0);
+  assert.equal(G.station(south).demands.length,0);
+  assert.ok(!G.cityCandidates().some(c=>c.fromId===south));
+}
+// 同月买车并连开两站，开通后立即可装货。首单只需推进一次结算。
 {
   G.init('north');
   const st = G.state;
@@ -49,34 +67,35 @@ function start(mode='standard') {
   assert.equal(st.orderHints.D1.guide.price,450);
   G.buyFacility('locomotive');
   assert.ok(G.buyCity(id('高头')));
+  // 即时通车后，冯屯成为更便宜的首单货源，原先的齐齐哈尔南也仍可购买。
   assert.equal(st.orderHints.D1.kind,'expand');
-  assert.equal(st.orderHints.D1.guide.id,south);
+  assert.deepEqual(st.orderHints.D1.guide.path,[id('高头'),id('冯屯')]);
+  assert.equal(st.orderHints.D1.guide.price,250);
   assert.ok(G.buyCity(south));
   assert.equal(st.cash,7700);
-  assert.equal(st.orderHints.D1.kind,'building');
-  assert.equal(st.orderHints.D1.opens,2);
-  assert.equal(st.orderHints.D1.guide.price,0);
   assert.deepEqual(st.draft.orderIds,[]);
   G.acceptOrder('D1');
-  assert.equal(G.estimate().valid,false);
-  advance();
+  assert.ok(G.estimate().valid);
+  assert.equal(st.month,1);
   const h = st.orderHints;
   assert.equal(h.D1.kind,'ready');
   assert.equal(h.D1.source,south);
   assert.equal(h.D1.profit,G.estimate().profit);
-  assert.deepEqual(st.extraLoad,{id:'D5',units:2,profit:1585});
   assert.deepEqual(st.draft.orderIds,['D1']);
-  assert.equal(Object.values(h).filter(x=>x.kind==='ready').length,3);
   for (const other of [h.D2,h.D3]) {
     assert.equal(other.kind,'expand');
     assert.deepEqual(other.guide.path,[south,id('榆树屯'),id('汤池')]);
     assert.equal(other.guide.price,600);
+    assert.equal(other.guide.arrival,1);
   }
   G.dispatch();
   assert.equal(st.extraLoad,null);
   assert.equal(st.orderHints.D1.kind,'moving');
-  assert.equal(st.orderHints.D4.kind,'busy');
-  assert.equal(advance().total,113);
+  const first = advance();
+  assert.equal(first.total,113);
+  assert.equal(first.capital,-2300);
+  assert.equal(first.month,1);
+  assert.equal(first.gross,544);
   assert.equal(st.orderHints.D1,undefined);
 }
 {
@@ -88,6 +107,8 @@ function start(mode='standard') {
   advance();
   G.acceptOrder('D1');
   const suggestion = st.extraLoad;
+  assert.deepEqual(suggestion,{id:'D5',units:2,profit:1585});
+  assert.equal(Object.values(st.orderHints).filter(x=>x.kind==='ready').length,3);
   G.addVia(id('长春'));
   assert.equal(st.extraLoad,null);
   G.removeVia(0);
@@ -95,6 +116,7 @@ function start(mode='standard') {
   assert.equal(G.estimate().profit,suggestion.profit);
   assert.deepEqual(G.estimate().load.map(x=>x.units),[2,2]);
   G.dispatch();
+  assert.equal(st.orderHints.D4.kind,'busy');
   assert.equal(advance().total,1180);
   assert.equal(G.demandById('D1'),null);
   assert.equal(G.demandById(suggestion.id).qty,1);
@@ -103,7 +125,6 @@ function start(mode='standard') {
   G.init('north');
   G.acceptOrder('D1');
   G.buyCity(south);
-  advance();
   assert.equal(G.state.orderHints.D1.kind,'train');
   G.buyFacility('locomotive');
   assert.equal(G.state.orderHints.D1.kind,'ready');
@@ -124,13 +145,17 @@ function start(mode='standard') {
   assert.equal(g.km,30);
   assert.equal(g.price,800);
   assert.ok(g.before < 0 && g.profit > 0 && !g.late);
+  assert.equal(g.arrival,st.month);
+  const month = st.month;
   let paid = 0;
   for (const next of g.path.slice(1)) {
     assert.equal(st.suggestion.path[1],next);
+    const price=G.cityCandidates().find(c=>c.id===next).price;
+    assert.equal(st.suggestion.price,g.price-paid);
     assert.ok(G.buyCity(next));
-    assert.equal(st.suggestion.price + st.suggestion.paid,g.price-paid);
-    paid += st.building[next].price;
-    advance();
+    paid += price;
+    assert.equal(st.month,month);
+    assert.equal(G.ownerOf(next),'player');
   }
   assert.equal(paid,g.price);
   assert.equal(st.suggestion,null);
@@ -139,7 +164,10 @@ function start(mode='standard') {
   assert.equal(e.profit,g.profit);
   assert.equal(e.load[0].from,g.id);
   G.dispatch();
-  assert.equal(advance().gross,e.revenue);
+  const delivered = advance();
+  assert.equal(delivered.gross,e.revenue);
+  assert.equal(delivered.month,g.arrival);
+  assert.equal(delivered.capital,-g.price);
 }
 {
   const st = start();
@@ -236,4 +264,4 @@ assert.equal(G.state.difficulty,'intense');
 assert.equal(G.state.lines.length,0);
 assert.equal(G.state.ledgers.length,0);
 assert.deepEqual(G.state.building,{});
-console.log('建设期、找货源、净利与现金、自动配车、跨月在途、暂停解散、难度与终局通过');
+console.log('即时购站、找货源、净利与现金、自动配车、跨月在途、暂停解散、难度与终局通过');

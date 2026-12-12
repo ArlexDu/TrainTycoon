@@ -54,7 +54,7 @@
       st.events.unshift({ month:st.month, type:type, city:id, message:message });
       if (st.events.length > 120) st.events.pop();
     }
-    function claim(a, id, price, from, prepaid) {
+    function claim(a, id, price, from) {
       if (owner(id)) throw new Error('重复占领 ' + id);
       a.cities.push(id);
       st.discovered.push(id);
@@ -62,7 +62,7 @@
       basis[id] = price;
       if (from) st.links[id] = from;
       a.citySpent += price;
-      if (!prepaid) a.cash -= price;
+      a.cash -= price;
       st.revision++;
       if (from || a !== st) rules.seedCity(id);
     }
@@ -121,7 +121,7 @@
         }
         candidates = local.concat(candidates.filter(function (c) { return c.owner; }));
       }
-      return candidates.filter(function (c) { return !st.building[c.id]; });
+      return candidates;
     }
     function price(id, buyer) {
       var a = actor(buyer || 'player');
@@ -154,19 +154,9 @@
     function buy(c) {
       if (!c || st.finished || c.cooldown || owner(c.id) !== c.owner || st.cash < c.price) return false;
       if (c.owner) return transfer(st, c);
-      if (st.building[c.id]) return false;
-      st.cash -= c.price;
-      st.building[c.id] = { id:c.id, fromId:c.fromId, price:c.price, opens:st.month+1 };
-      st.revision++;
+      claim(st,c.id,c.price,c.fromId);
+      log('open',c.id,c.name + ' 已开通');
       return true;
-    }
-    function complete() {
-      Object.keys(st.building).forEach(function (id) {
-        var job = st.building[id];
-        claim(st,id,job.price,job.fromId,true);
-        delete st.building[id];
-        log('open',id,station(id).name + ' 建成通车');
-      });
     }
     function budget(a) { return Math.min(Math.floor(a.cash * 0.35), 3000); }
     // 从玩家领地反向标出沿铁路还差几次扩张。
@@ -307,7 +297,7 @@
       preview();
     }
     return { actor:actor, owner:owner, validate:validate, neighbors:neighbors, buy:buy, price:price,
-      turn:turn, complete:complete, endMonth:endMonth, ranking:ranking, rentFor:rentFor, pay:pay,
+      turn:turn, endMonth:endMonth, ranking:ranking, rentFor:rentFor, pay:pay,
       beginMonth:beginMonth, visit:visit, uses:function () { return uses; },
       clearUses:function () { uses = {}; } };
   };

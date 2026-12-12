@@ -595,6 +595,7 @@
     state = {
       base: b,
       difficulty:difficulty === 'close' || difficulty === 'intense' ? difficulty : 'standard',
+      // 地图仍读取施工图层，购站即时生效，图层始终为空。
       building:{}, lines:[], suggestion:null,
       cash: 10000 + (buff.cash || 0),
       month: 1,
@@ -639,7 +640,7 @@
   // GTFS 站点异步加载完成后，把开局兜底的演示枢纽换成真实基地站点（仍只有一座城）
   function ensureNational() {
     if (!state || !N.real.length) return;
-    if (state.citySpent || Object.keys(state.building).length || state.trips.length) return;
+    if (state.citySpent || state.trips.length) return;
     if (N.realById[state.cities[0]]) return;
     var home = homeStation(state.base);
     if (!home) return;
@@ -660,10 +661,8 @@
     if (c.cooldown) { notify('该站还需 ' + c.cooldown + ' 个月才能买断',true); return false; }
     if (state.cash < c.price) { notify('资金不足，需要 ' + c.price, true); return false; }
     if (!contest.buy(c)) return false;
-    ops.invest(({buy:'建设 ',takeover:'买断 ',redeem:'赎回 '})[type] + c.name,-c.price);
-    if (type === 'buy') {
-      notify(c.name + ' 开工 · 下月通车');
-    } else notify(state.events[0].message);
+    ops.invest(({buy:'购站 ',takeover:'买断 ',redeem:'赎回 '})[type] + c.name,-c.price);
+    notify(state.events[0].message);
     emit();
     return true;
   }
@@ -704,8 +703,7 @@
   }
   function netWorth(company) {
     var a = company || state;
-    var building = a === state ? Object.keys(a.building).reduce(function (s,id) { return s+a.building[id].price; },0) : 0;
-    return a.cash + (a === state ? train(state.train).price + industry.worth() : 0) + a.fleet.length * 1200 + (a.citySpent + building) * 0.8;
+    return a.cash + (a === state ? train(state.train).price + industry.worth() : 0) + a.fleet.length * 1200 + a.citySpent * 0.8;
   }
 
   // 月度结算：产出 → 玩家推进/交付 → 需求刷新 → AI 执行预告 → 维护、排名及下一期预告。
@@ -729,7 +727,6 @@
       if (s.owner === 'player') expired += before - s.demands.length;
     });
     if (expired) items.push({ label:'到期未完成需求 ' + expired + ' 条', value:0 });
-    contest.complete();
     generateDemands(false);
     state.ai.forEach(function (a) { generateDemands(false,a); });
     contest.turn();

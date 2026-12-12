@@ -18,20 +18,16 @@
       return Math.max(0,qty);
     }
 
-    // 用建设费作边权，从所有可开工的邻站同时搜索，正在建设的第一段已付款。
+    // 以购站费为边权，从当前可购邻站搜索，逐站解锁不消耗月份。
     function expansionSources(cargo,city,limit) {
       var queue = [], best = {}, found = [];
-      function push(id,path,price,paid) {
+      function push(id,path,price) {
         if (best[id] !== undefined && best[id] <= price) return;
         best[id] = price;
-        queue.push({id:id,path:path.concat(id),price:price,paid:paid});
+        queue.push({id:id,path:path.concat(id),price:price});
       }
-      Object.keys(st.building).forEach(function (id) {
-        var b = st.building[id];
-        push(id,[b.fromId],0,b.price);
-      });
       G.cityCandidates().forEach(function (c) {
-        if (c.type === 'buy') push(c.id,[c.fromId],c.price,0);
+        if (c.type === 'buy') push(c.id,[c.fromId],c.price);
       });
       // 只比较建设成本最低的几处货源，每个预估均按实际轨道里程与车厢数计算。
       while (queue.length && found.length < limit) {
@@ -44,8 +40,8 @@
         }
         s.neighbors.forEach(function (idx) {
           var to = N.real[idx];
-          if (to.owner || st.building[to.id] || !rules.canExpand(s,to,st.cities.length + x.path.length - 1)) return;
-          push(to.id,x.path,x.price + rules.cityPrice(s.neighborKm[to.id],'player',to.tier),x.paid);
+          if (to.owner || !rules.canExpand(s,to,st.cities.length + x.path.length - 1)) return;
+          push(to.id,x.path,x.price + rules.cityPrice(s.neighborKm[to.id],'player',to.tier));
         });
       }
       return found;
@@ -58,7 +54,7 @@
         var e = rules.plan(single,G.station(x.id),true);
         if (!e.route || (current && (e.route.km >= current.route.km || e.profit <= current.profit))) return false;
         x.profit = e.profit; x.km = e.km; x.units = e.units;
-        x.arrival = st.month + x.path.length - 1 + e.etaMonth - 1;
+        x.arrival = st.month + e.etaMonth - 1;
         x.late = x.arrival > d.due || x.arrival > st.monthLimit;
         x.orderId = d.id; x.cargo = d.cargo;
         x.before = current ? current.profit : null;
@@ -83,9 +79,6 @@
         units:plan && plan.units,reason:plan && plan.reason};
       if (plan && plan.valid && !plan.lateLoad) {
         hint.kind = idle ? 'ready' : st.fleet.length ? 'busy' : 'train';
-      } else if (guide && st.building[guide.id] && !guide.late && guide.profit > 0) {
-        hint.kind = 'building';
-        hint.opens = st.building[guide.id].opens;
       } else if (plan && plan.profit > 0 && !plan.valid) {
         hint.kind = 'blocked';
       } else if (guide && !guide.late && guide.profit > 0) {

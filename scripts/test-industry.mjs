@@ -14,8 +14,8 @@ function check(result) { assert.ok(result.ok,result.reason); }
 function demo() {
   G.clear();
   const to=N.startIndustryDemo(), st=G.state, I=G.industry;
-  assert.equal(st.month,7);
-  assert.equal(st.cash,3745);
+  assert.equal(st.month,3);
+  assert.equal(st.cash,4448);
   assert.equal(st.freight.length,1);
   assert.equal(I.quantity(to,'steel'),1);
   return {to,st,I,y:I.yard(to)};
@@ -40,8 +40,8 @@ for (const [base,expected] of Object.entries({north:'mill',east:'furnace',south:
     const next=plan.missing[0].path.path[1];
     assert.ok(G.cityCandidates().some(c=>c.id===next && c.type==='buy'));
     assert.ok(G.buyCity(next));
-    assert.equal(I.recommend(yard).missing[0].path.path[1],next);
-    advance();
+    assert.equal(st.month,1);
+    assert.equal(G.ownerOf(next),'player');
     plan=I.recommend(yard);
     assert.equal(plan.type,expected);
   }
@@ -79,7 +79,6 @@ for (const [base,expected] of Object.entries({north:'mill',east:'furnace',south:
   assert.equal(I.preview(yard,'assembly').inputs.find(a=>a.cargo==='steel').upstream.type,'furnace');
   assert.equal(I.preview(yard,'mill').missing[0].path.path[1],south);
   assert.ok(G.buyCity(south));
-  advance();
   G.buyFacility('locomotive');
   check(I.createLine({to:yard,mode:'loop',trainId:'T1',loads:[{from:south,cargo:'electronics',units:1}]}));
   const p=I.preview(yard,'mill');
@@ -101,11 +100,11 @@ for (const [base,expected] of Object.entries({north:'mill',east:'furnace',south:
   assert.equal(I.build(to,'crane',2,2).ok,false);
   assert.equal(I.build(to,'platform',0,7).ok,false);
   assert.equal(I.manage(to,'B1','upgrade').ok,false);
-  assert.equal(st.cash,3745);
+  assert.equal(st.cash,4448);
   const ledger=advance();
   assert.deepEqual(f.stops,[ore,coal,to,south,ore]);
   assert.equal(ledger.sales,920);
-  assert.deepEqual(y.receipts.steel,{month:7,to:south,units:1,amount:920,lineId:'F1'});
+  assert.deepEqual(y.receipts.steel,{month:3,to:south,units:1,amount:920,lineId:'F1'});
   assert.equal(y.sales,0);
   assert.equal(I.yard(south).sales,920);
   assert.equal(ledger.total,321);
@@ -232,6 +231,6 @@ for (const [base,expected] of Object.entries({north:'mill',east:'furnace',south:
   assert.equal(st.ledgers.length,60);
   assert.equal(I.sell(to,'steel',1).ok,false);
   assert.equal(I.manageLine('F1','remove').ok,false);
-  assert.equal(st.freight[0].runs,55);
+  assert.equal(st.freight[0].runs,59);
 }
 console.log('体素货场、工业班列、成品加工与整局账本测试通过。');

@@ -420,8 +420,8 @@ body{font-family:"Microsoft YaHei","PingFang SC",sans-serif}
 .competition-choice label,.guide-top b,#ledger .hl{color:var(--accent)}
 .guide-top{justify-content:space-between}
 .guide-top .mini{flex:none}
-#supply-guide,.service,.job,#service-editor{padding:9px;background:var(--bg2);border:1px solid var(--line);font-size:11px;line-height:1.8;margin:7px 0}
-#supply-guide,.job{border-left:3px solid var(--accent)}
+#supply-guide,.service,#service-editor{padding:9px;background:var(--bg2);border:1px solid var(--line);font-size:11px;line-height:1.8;margin:7px 0}
+#supply-guide{border-left:3px solid var(--accent)}
 .guide-path{line-height:1.6;margin:6px 0;color:var(--ink)}
 #supply-guide .guide-build,#line-save{background:var(--accent);color:var(--bg);border:1px solid #ffd07a;font-weight:bold}
 .guide-build,#save-service,#new-service{width:100%;margin-top:7px}
@@ -435,5 +435,4 @@ body{font-family:"Microsoft YaHei","PingFang SC",sans-serif}
 #ledger details{border-top:1px solid var(--line);padding-top:6px}
 #ledger summary{color:var(--accent2);cursor:pointer;margin-bottom:6px}
 #station-card .buy{background:var(--accent);color:var(--bg);border:1px solid #ffd07a;padding:4px 7px}
-.job{color:var(--accent)}
 .run-replay{align-self:flex-start;color:var(--accent2);text-align:left}

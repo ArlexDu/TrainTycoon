@@ -158,14 +158,13 @@
       '，也可以从其他工厂调入。'),'build '+a.make,'建'+C[a.make].name,C[a.make].cost);
     if (!a.path) return instruction(0,title,recipe+note('暂时没有可逐站开通的货源。去铁路图查找可买断的产地，或换一种配方。'),
       primary('close','查看铁路图'),btn('tab build','其他配方'));
-    var path=a.path.path, first=path[1], dest=path[path.length-1], job=st.building[first];
-    var source=note(name(dest)+'出产'+good(a.cargo).name+'。'+(path.length>2?'从已开通的邻站逐站扩张。':'通车后用班列运来。'))+
+    var path=a.path.path, first=path[1], dest=path[path.length-1];
+    var source=note(name(dest)+'出产'+good(a.cargo).name+'。'+(path.length>2?'从已开通的邻站逐站扩张。':'买下即可安排班列。'))+
       '<div class="yd-path">'+path.map(name).join(' → ')+'</div>';
-    if (job) return instruction(0,name(first)+'施工中',recipe+source,primary('advance','推进一月，等通车'));
     var offer=G.cityCandidates().filter(function (x) { return x.id===first && x.type==='buy'; })[0];
     if (!offer) return instruction(0,title,recipe+source,primary('close','查看铁路图'));
-    return buyStep(0,title,recipe+source+note('预计还需建站费 '+number(a.path.price)+'。本次只建一站。'),
-      'expand '+first,'建设'+name(first),offer.price);
+    return buyStep(0,title,recipe+source+note('预计还需购站费 '+number(a.path.price)+'。购站后立即开通。'),
+      'expand '+first,'开通'+name(first),offer.price);
   }
   function arrange(p) {
     var t=available()[0], trip=p.trip, loads=p.config.loads;
@@ -350,7 +349,7 @@
     if (draft) return editor();
     var own=stationLines(), other=st.freight.filter(function (f) { return own.indexOf(f)<0; });
     return (st.cities.length>1 ? btn('new','＋ 新建工业班列','yd-gold yd-wide') :
-      note('至少需要两个已通车的我方站点。请回铁路图购买相邻站点，推进一月通车。'))+
+      note('至少需要两个已通车的我方站点。请回铁路图购买相邻站点即可。'))+
       note('班列共用铁路和车队。发车时扣除运费，锁定各站物料和装卸额度，列车返站后才能再发车。')+
       '<h3>本站班列 · '+own.length+'</h3>'+own.map(lineCard).join('')+
       (other.length?'<h3>其他班列</h3>'+other.map(lineCard).join(''):'')+

@@ -398,7 +398,7 @@
       manage:manage,sell:sell,validate:validate,createLine:createLine,manageLine:manageLine,worth:worth,
       beginMonth:beginMonth,unload:unload,returned:returned,produce:produce};
   };
-  // 使用普通经营指令重现教学局，遵守相邻站、建设期和真实账户的限制。
+  // 逐站购买，只有首单交付和第一趟工业班列各结算一月。
   N.startIndustryDemo = function () {
     var G = global.Game, ids = {};
     if (!N.rail || G.state) return;
@@ -409,12 +409,11 @@
       ids[label] = c.id;
     }
     G.buyFacility('locomotive');
-    buy('高头'); buy('齐齐哈尔南'); G.advance();
-    G.allDemands().forEach(function (d) {
-      if ((d.city === ids['高头'] || d.city === G.state.home) && d.cargo === 'electronics') G.acceptOrder(d.id);
-    });
+    buy('高头'); buy('齐齐哈尔南');
+    G.acceptOrder('D1');
     G.dispatch();
-    ['榆树屯','汤池','大兴','江桥'].forEach(function (label) { buy(label); G.advance(); });
+    G.advance();
+    ['榆树屯','汤池','大兴','江桥'].forEach(buy);
     var id = ids['榆树屯'], I = G.industry;
     I.build(id,'furnace',1,2);
     I.build(id,'store',5,1);
