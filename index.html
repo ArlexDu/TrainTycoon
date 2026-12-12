@@ -88,6 +88,7 @@
         <div class="panel-body">
           <div class="field-label">已接订单 <span class="dim">（点需求板条目接入，可多选）</span></div>
           <div class="chips" id="draft-orders"><span class="empty">尚未选择订单</span></div>
+          <div id="supply-guide" class="hidden"></div>
           <div class="field-label">空闲列车</div>
           <div class="seg" id="train-choice"></div>
           <div class="field-label">装载分配 <span class="dim">（车厢数由列车等级决定）</span></div>
@@ -102,6 +103,7 @@
           <div class="estimate" id="estimate"></div>
           <button class="primary" id="launch-btn">确认发车</button>
           <div class="launch-reason" id="launch-reason"></div>
+          <button class="mini hidden" id="save-service">把这趟车设为固定线路</button>
           <div class="field-label spaced">在途列车 <span class="dim" id="fleet-count"></span></div>
           <button class="mini fleet-toggle" id="fleet-toggle">在途 0 列 · 管理 ⌄</button>
           <div class="fleet hidden" id="fleet"></div>
@@ -111,6 +113,7 @@
       <div class="panel" data-panel="stations" data-stage="3">
         <div class="panel-head" tabindex="0" role="button" aria-expanded="true"><span>03 / 站点</span><span class="panel-tag">STATIONS</span></div>
         <div class="panel-body">
+          <div id="construction"></div>
           <div class="tabs" data-tabs="stations">
             <button class="tab on" data-tab="owned">已有站点</button>
             <button class="tab" data-tab="buy">买站 / 买断 / 赎回</button>
@@ -137,8 +140,28 @@
         </div>
       </div>
 
+      <div class="panel" data-panel="lines">
+        <div class="panel-head" tabindex="0" role="button" aria-expanded="false"><span>05 / 固定线路</span><span class="panel-tag" id="service-count">LINES</span></div>
+        <div class="panel-body">
+          <div id="service-list"></div>
+          <button class="mini" id="new-service">＋ 新建固定线路</button>
+          <div id="service-editor" class="hidden">
+            <label for="line-from">装货站 · 货种</label>
+            <select id="line-from"></select>
+            <label for="line-to">卸货站</label>
+            <select id="line-to"></select>
+            <div id="line-summary"></div>
+            <div class="field-label">分配空闲列车 · 可多选</div>
+            <div id="line-trains"></div>
+            <div class="line-buttons">
+              <button class="mini" id="line-cancel">取消</button>
+              <button class="mini" id="line-save">开通自动运输</button>
+            </div>
+          </div>
+        </div>
+      </div>
       <div class="panel" data-panel="ledger" data-stage="5">
-        <div class="panel-head" tabindex="0" role="button" aria-expanded="true"><span>05 / 月度结算</span><span class="panel-tag">LEDGER</span></div>
+        <div class="panel-head" tabindex="0" role="button" aria-expanded="true"><span>06 / 月度结算</span><span class="panel-tag">LEDGER</span></div>
         <div class="panel-body"><div class="ledger" id="ledger"><span class="empty">尚未结算，点击底部「推进一月」。</span></div></div>
       </div>
     </aside>
@@ -153,6 +176,7 @@
     <div class="controls">
       <button class="primary" id="advance">推进一月 ▶</button>
       <button class="mini" id="auto">自动运行</button>
+      <button class="mini" id="service-shortcut">固定线路</button>
       <button class="mini" id="tutorial-btn">教程</button>
       <button class="mini" id="reset">重置</button>
       <span class="dim" id="clock"></span>
@@ -178,6 +202,15 @@
     <div class="start-head"><span class="brand-mark">▦</span> 选择基地 <span class="ver">开局</span></div>
     <div class="start-sub">一座城起家，与 3 家 AI 铁路公司争夺站点 <button class="mini" id="start-help-toggle">说明 ⌄</button></div>
     <div id="start-help" class="start-help hidden">选择推荐基地或搜索任意车站。开局有 10,000 起步资金，先买相邻站点和列车，再接单发货。点「AI 对手」里的下月目标可提前布局。借用对手的站点需支付租费，失去的站点可以赎回。赛期最长 60 个月，按净资产排名。</div>
+    <div class="competition-choice">
+      <label for="difficulty">竞争强度</label>
+      <select id="difficulty" class="mini">
+        <option value="standard">标准 · 远方起步</option>
+        <option value="close">近邻 · 提前交锋</option>
+        <option value="intense">激烈 · 争抢周边站</option>
+      </select>
+      <span class="dim" id="difficulty-note"></span>
+    </div>
     <div class="start-extra">
       <div class="start-col">
         <div class="field-label">根据 IP 所在地推荐</div>
@@ -209,6 +242,7 @@
 <script src="data/network.js"></script>
 <script src="src/rail.js"></script>
 <script src="src/territory.js"></script>
+<script src="src/operations.js"></script>
 <script src="src/game.js"></script>
 <script src="src/map.js"></script>
 <script src="src/ui.js"></script>

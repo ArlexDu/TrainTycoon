@@ -223,6 +223,13 @@
       ctx.restore();
     });
     var dots = [];
+    if (servicePlan && servicePlan.start) {
+      var progress = (now-servicePlan.start) / 5500;
+      if (progress >= 0 && progress <= 1) {
+        dots.push({type:'Feature', geometry:{type:'Point',coordinates:N.railPosition(servicePlan.route,progress)},
+          properties:{sel:true}});
+      }
+    }
     if (map.getZoom() >= 6) st.ai.forEach(function (a,i) {
       var route = shuttles[a.id];
       if (!route) return;
@@ -237,7 +244,7 @@
   function pickStation(m) {
     var st = G.state;
     if (!st) return null;
-    var ids = st.discovered.concat(targets, Object.keys(cityCand)), best = null, bd = 13;
+    var ids = st.discovered.concat(targets, Object.keys(st.building), Object.keys(cityCand)), best = null, bd = 13;
     for (var i = 0; i < ids.length; i++) {
       var s = G.station(ids[i]); if (!s) continue;
       var t = project(s.lon, s.lat), d = Math.hypot(t.x - m.x, t.y - m.y);
@@ -269,7 +276,8 @@
       trainPos = [];
       if (territoryGame) {
         territoryGame = null; cityCandSig = ''; targets = []; links = {};
-        ['territories','territory-borders','target-city'].forEach(function (id) { map.getSource(id).setData(collection([])); });
+        ['territories','territory-borders','target-city','supply-plan'].forEach(function (id) { map.getSource(id).setData(collection([])); });
+        supplySig = '';
         map.removeFeatureState({source:'national-network'}); lineOwners = {};
       }
       draftPlan = null; gameLinesSig = ''; followTripId = null; followProgress = -1;
@@ -385,9 +393,14 @@
     lineOwners = next;
   }
   function addTerritoryLayers() {
-    ['territories','territory-borders','target-city'].forEach(function (id) {
+    ['territories','territory-borders','target-city','supply-plan'].forEach(function (id) {
       map.addSource(id, { type:'geojson', data:collection([]) });
     });
+    map.addLayer({id:'supply-track',type:'line',source:'supply-plan',filter:['==','$type','LineString'],
+      paint:{'line-color':'#ffcf56','line-width':4,'line-dasharray':[2,1.5]}});
+    map.addLayer({id:'supply-stops',type:'circle',source:'supply-plan',filter:['==','$type','Point'],
+      paint:{'circle-radius':['case',['get','end'],11,7],'circle-color':'#132033','circle-opacity':0.6,
+        'circle-stroke-width':2,'circle-stroke-color':'#ffcf56'}});
     map.addLayer({ id:'territory-borders', type:'line', source:'territory-borders', minzoom:9,
       paint:{ 'line-color':'#ffbd60','line-width':2,'line-dasharray':[3,3] } }, 'selected-rail-glow');
     map.addLayer({ id:'territory-haze', type:'circle', source:'territories', maxzoom:6,
@@ -412,13 +425,44 @@
     map.addLayer({ id:'target-city', type:'circle', source:'target-city',
       paint:{ 'circle-radius':16, 'circle-color':'transparent', 'circle-stroke-width':2, 'circle-stroke-color':'#fff3ad' } });
   }
+  var supplySig = '', servicePlan = null;
+  function reviewService(stops,replay) {
+    showSupply(stops);
+    var route = N.rail.route(stops);
+    if (route) servicePlan = {stops:stops,route:route,start:replay ? global.performance.now()+450 : 0};
+  }
+  function showSupply(path) {
+    if (!map || !N.rail || !path) return;
+    var route = N.rail.route(path);
+    if (!route) return;
+    if (followTripId) followTrip(null);
+    var bounds = new ml.LngLatBounds();
+    route.points.forEach(function (p) { bounds.extend(p); });
+    map.fitBounds(bounds,{padding:65,maxZoom:11,duration:440});
+  }
+  function syncSupply(st) {
+    var guide = !followTripId && st.suggestion, jobs = Object.keys(st.building);
+    var sig = jobs.join(',') + '/' + (guide ? guide.path.join(',') : '');
+    if (sig === supplySig) return;
+    supplySig = sig;
+    var features = jobs.map(function (id) { return point(G.station(id),{end:true}); });
+    if (guide) {
+      var route = N.rail.route(guide.path);
+      if (route) features.push({type:'Feature',geometry:{type:'LineString',coordinates:route.points},properties:{}});
+      guide.path.slice(1).forEach(function (id) {
+        if (!st.building[id]) features.push(point(G.station(id),{end:id === guide.id}));
+      });
+    }
+    map.getSource('supply-plan').setData(collection(features));
+  }
   // 预览和跟车直接复用同一份寻路结果，切换方向或途经顺序都会更新。
   function syncGameLines(st) {
     syncTerritory(st);
+    syncSupply(st);
     var src = map.getSource('selected-rail-geo');
     if (!src) return;
     var trip = followTripId && st.trips.filter(function (t) { return t.id === followTripId; })[0];
-    var plan = trip || draftPlan;
+    var plan = trip || servicePlan || draftPlan;
     var sig = plan ? plan.stops.join(',') : '';
     if (sig === gameLinesSig) return;
     gameLinesSig = sig;
@@ -429,7 +473,7 @@
   function showDraft(st) {
     var e = st && st.draft.orderIds.length ? G.estimate() : null;
     var prev = draftPlan;
-    draftPlan = e && e.route ? e : null;
+    draftPlan = e && e.route && (e.valid || !st.suggestion || st.draft.stops.length) ? e : null;
     if (!draftPlan || (prev && prev.stops.join(',') === draftPlan.stops.join(','))) return;
     followTripId = null; followProgress = -1;
     var bounds = new ml.LngLatBounds();
@@ -626,11 +670,13 @@
     });
     G.onChange(function (st) {
       territoryDirty = true;
+      servicePlan = null;
       showDraft(st);
       if (draftPlan) { focusedOrder = st.selectedOrder; return; }
       if (!st || !st.selectedOrder) { focusedOrder = null; return; }
       if (st.selectedOrder === focusedOrder) return;
       focusedOrder = st.selectedOrder;
+      if (st.suggestion) { showSupply(st.suggestion.path); return; }
       var d = G.demandById(st.selectedOrder);
       if (d) focusStation(d.city);
     });
@@ -640,6 +686,8 @@
   // 不能用 window.Map 作模块名：会覆盖原生 Map，导致 MapLibre 内部 new Map() 失败
   global.GameMap = {
     init:init,
+    showSupply:showSupply,
+    reviewService:reviewService,
     zoomBy:function (f) { map.zoomTo(map.getZoom() + (f > 1 ? 1 : -1), { duration:220 }); },
     resetView:function () { if (followTripId) followTrip(null); map.fitBounds(new ml.LngLatBounds(BOUNDS[0], BOUNDS[1]), { padding:OVERVIEW_PADDING, duration:650 }); },
     zoom:function () { return map.getZoom(); },

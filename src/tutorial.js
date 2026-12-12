@@ -11,8 +11,8 @@
   var STEPS = [
     {
       title: '① 买第一座城',
-      body: '沿铁路逐站扩张。在站点面板买下能为基地首单供货的邻站。',
-      focus: '#city-shop', goal: '目标：买下第一座城市，列车也需购买',
+      body: '优先建设标有「首单货源」的邻站。建设需要一个月，点「推进一月」后通车。',
+      focus: '#city-shop', goal: '建成第一个邻站，再买车发货',
       check: function (st) { return st.cities.length >= 2; }
     },
     {
@@ -22,7 +22,7 @@
     },
     {
       title: '③ 接单发车',
-      body: '需求板接一条需求，派车面板确认发车。',
+      body: '点订单查看装载与预计收益。缺货时可按沿线建议建站。单程运输还可以保存为固定线路。',
       focus: '#demand-board', goal: '跟着主任务条继续推进结算'
     },
     {
@@ -35,7 +35,7 @@
   // 统一开局入口：预设小城 id、IP 推荐 / 搜索到的真实站点 id 都可传入
   function begin(id) {
     el('start-screen').classList.add('hidden');
-    G.init(id);
+    G.init(id,el('difficulty').value);
     global.GameMap.focusHome();
     if (global.UI && global.UI.resetPanels) global.UI.resetPanels();
     start();
@@ -189,6 +189,11 @@
     G.onChange(checkProgress);
     // 调试/分享入口：?base=east 直接以该基地开局
     var params = new URLSearchParams(global.location.search), auto = params.get('base');
+    var modes = {standard:'起步间距约 1,500 km',close:'起步间距约 600 km',intense:'起步间距约 230 km'};
+    var difficulty = el('difficulty');
+    if (Object.prototype.hasOwnProperty.call(modes,params.get('difficulty'))) difficulty.value = params.get('difficulty');
+    difficulty.onchange = function () { el('difficulty-note').textContent = modes[this.value]; };
+    difficulty.onchange();
     if (auto && (N.bases.some(function (b) { return b.id === auto; }) || N.realById[auto])) {
       selected = auto;
       begin(auto);

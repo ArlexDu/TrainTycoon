@@ -4,8 +4,24 @@
   var SHARE = [0, 0.30, 0.20, 0.10], TOLL = [0, 120, 70, 30], PREMIUM = [0, 2, 1.4, 1];
   function byId(a, b) { return a.id < b.id ? -1 : (a.id === b.id ? 0 : 1); }
 
-  function chooseBases(home, rules) {
+  function chooseBases(home, rules, mode) {
     var pool = [], best = [], score = -Infinity;
+    // 近距离局优先用同一连通铁路上的小站，沿线分散，避免在同一城扎堆。
+    if (mode !== 'standard') {
+      var span = mode === 'close' ? 600 : 230;
+      var local = [];
+      N.real.forEach(function (s) {
+        if (s.tier === 1 || !N.rail.connected(home.id,s.id)) return;
+        var km = rules.geoKm(home,s);
+        if (km >= span && rules.canStart(s)) local.push({ s:s, km:km, base:{title:s.name + '铁路'} });
+      });
+      local.sort(function (x,y) { return x.km-y.km || byId(x.s,y.s); });
+      local.some(function (x) {
+        if (best.every(function (b) { return rules.geoKm(b.s,x.s) >= span * 0.85; })) best.push(x);
+        return best.length === 3;
+      });
+      if (best.length === 3) return best;
+    }
     N.AI_BASES.forEach(function (b) {
       var s = rules.homeStation(b);
       if (!s || s.name !== b.name || s.id === home.id || s.tier === 1 || !rules.canStart(s)) return;
@@ -38,7 +54,7 @@
       st.events.unshift({ month:st.month, type:type, city:id, message:message });
       if (st.events.length > 120) st.events.pop();
     }
-    function claim(a, id, price, from) {
+    function claim(a, id, price, from, prepaid) {
       if (owner(id)) throw new Error('重复占领 ' + id);
       a.cities.push(id);
       st.discovered.push(id);
@@ -46,7 +62,7 @@
       basis[id] = price;
       if (from) st.links[id] = from;
       a.citySpent += price;
-      a.cash -= price;
+      if (!prepaid) a.cash -= price;
       st.revision++;
       if (from || a !== st) rules.seedCity(id);
     }
@@ -89,7 +105,7 @@
       var candidates = Object.keys(near).map(function (id) {
         var c = near[id], s = station(id);
         c.type = !c.owner ? 'buy' : (a === st && st.lost[id] !== undefined ? 'redeem' : 'takeover');
-        c.price = !c.owner ? rules.cityPrice(c.distance,a.id) : quote(s,a,c.distance);
+        c.price = !c.owner ? rules.cityPrice(c.distance,a.id,s.tier) : quote(s,a,c.distance);
         c.cooldown = c.type === 'takeover' ? Math.max(0, (cooledUntil[id] || 0) - st.month) : 0;
         c.stock = s.stock; c.stockCap = s.stockCap; c.rate = s.rate;
         c.demand = s.demands[0] || rules.candidateDemand(s);
@@ -103,9 +119,9 @@
         if (!local.length && neutral.length) {
           local.push(neutral.sort(function (x,y) { return x.distance - y.distance || byId(x,y); })[0]);
         }
-        return local.concat(candidates.filter(function (c) { return c.owner; }));
+        candidates = local.concat(candidates.filter(function (c) { return c.owner; }));
       }
-      return candidates;
+      return candidates.filter(function (c) { return !st.building[c.id]; });
     }
     function price(id, buyer) {
       var a = actor(buyer || 'player');
@@ -125,6 +141,7 @@
       else delete st.links[c.id];
       cooledUntil[c.id] = st.month + 3;
       if (seller === st) {
+        rules.invest('出售 ' + c.name,c.price);
         st.lost[c.id] = c.distance;
         a.takeoverCooldown = st.month + 2;
       }
@@ -137,11 +154,22 @@
     function buy(c) {
       if (!c || st.finished || c.cooldown || owner(c.id) !== c.owner || st.cash < c.price) return false;
       if (c.owner) return transfer(st, c);
-      claim(st, c.id, c.price, c.fromId);
+      if (st.building[c.id]) return false;
+      st.cash -= c.price;
+      st.building[c.id] = { id:c.id, fromId:c.fromId, price:c.price, opens:st.month+1 };
+      st.revision++;
       return true;
     }
+    function complete() {
+      Object.keys(st.building).forEach(function (id) {
+        var job = st.building[id];
+        claim(st,id,job.price,job.fromId,true);
+        delete st.building[id];
+        log('open',id,station(id).name + ' 建成通车');
+      });
+    }
     function budget(a) { return Math.min(Math.floor(a.cash * 0.35), 3000); }
-    // 从玩家领地反向标出沿铁路还差几次扩张。只给第二个拓展方向做参考。
+    // 从玩家领地反向标出沿铁路还差几次扩张。
     function frontier() {
       var hops = {}, queue = st.cities.slice();
       queue.forEach(function (id) { hops[id] = 0; });
@@ -176,15 +204,16 @@
         left -= c.price;
         return { targetId:c.id, price:c.price, owner:c.owner, type:c.type };
       }
-      var first = available.shift() || contested.shift();
+      // 遇到昂贵的换乘站时优先为向市场延伸的线路保留预算。
+      var forward = hops && options.filter(function (c) {
+        return !c.owner && hops[c.id] !== undefined;
+      }).sort(function (x,y) { return hops[x.id]-hops[y.id] || compare(x,y); })[0];
+      var first = forward || available[0] || contested.shift();
+      available = available.filter(function (c) { return c !== first; });
       a.intent = plan(first);
-      // 先补本地供需，前期四向发展，之后用第二个名额沿交通走廊接近市场。
-      var forward = options.filter(function (c) {
-        return hops && !c.owner && c !== first && c.price <= left && hops[c.id] !== undefined;
-      }).sort(function (x,y) { return hops[x.id] - hops[y.id] || compare(x,y); });
       var second = contested.filter(function (c) {
         return first && !first.owner && c.price <= left;
-      })[0] || forward[0] || available.filter(function (c) { return c.dir !== first.dir && c.price <= left; })[0] || available[0];
+      })[0] || available.filter(function (c) { return c.dir !== first.dir && c.price <= left; })[0] || available[0];
       a.second = second && second.price <= left ? plan(second) : null;
       [a.intent,a.second].forEach(function (p) {
         if (p && p.type === 'takeover') log('intent',p.targetId,
@@ -216,7 +245,7 @@
         a.lastBudget = a.budget; a.lastSpend = spent;
         // 轻量经营以各站月产能折算净收入，不生成 AI 订单或占用区间。
         var production = a.cities.reduce(function (sum,id) { return sum + station(id).rate; }, 0);
-        a.income = Math.min(480, production * 5);
+        a.income = Math.min(1250, production * 25);
         a.cash += a.income; a.profit += a.income;
       });
     }
@@ -254,21 +283,21 @@
       uses[id] = (uses[id] || 0) + 1;
       return uses[id];
     }
-    function pay(o, id, amount, type, items) {
+    function pay(o, id, amount, type, items, lineId) {
       if (!amount) return;
       var a = actor(o), cap = 2000 + 200 * a.cities.length;
       var credit = Math.max(0,Math.min(amount,cap - a.rentMonth));
       a.rentMonth += credit; a.cash += credit; a.profit += credit;
       st.cash -= amount;
       var label = (type === 'toll' ? '过路费' : '交付分成') + ' · ' + station(id).name + ' → ' + a.name;
-      items.push({ type:type, owner:o, city:id, label:label, value:-amount });
+      items.push({ type:type, owner:o, city:id, label:label, value:-amount, lineId:lineId });
       log('rent',id,label + ' −' + amount);
     }
 
     st.cities = [];
     claim(st,st.home,0,null);
     if (N.rail && station(st.home).real) {
-      chooseBases(station(st.home),rules).forEach(function (b,i) {
+      chooseBases(station(st.home),rules,st.difficulty).forEach(function (b,i) {
         var a = { id:'ai' + (i+1), name:b.base.title, color:N.factionColors[i+1], home:b.s.id,
           cities:[], fleet:[], cash:10000, citySpent:0, profit:0, takeoverCooldown:0,
           gained:0, income:0, rentMonth:0, intent:null, second:null };
@@ -278,7 +307,7 @@
       preview();
     }
     return { actor:actor, owner:owner, validate:validate, neighbors:neighbors, buy:buy, price:price,
-      turn:turn, endMonth:endMonth, ranking:ranking, rentFor:rentFor, pay:pay,
+      turn:turn, complete:complete, endMonth:endMonth, ranking:ranking, rentFor:rentFor, pay:pay,
       beginMonth:beginMonth, visit:visit, uses:function () { return uses; },
       clearUses:function () { uses = {}; } };
   };

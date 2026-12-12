@@ -6,6 +6,7 @@ globalThis.window = globalThis;
 await import('../data/network.js');
 await import('../src/rail.js');
 await import('../src/territory.js');
+await import('../src/operations.js');
 await import('../src/game.js');
 const N = window.NETWORK, G = window.Game;
 const read = name => JSON.parse(readFileSync(new URL('../data/national/' + name, import.meta.url)));
@@ -154,7 +155,7 @@ function fees(st,type) {
   G.addVia(nan); G.addVia(find('北京南'));
   const e = G.estimate(), owner = G.ownerOf(nan);
   assert.deepEqual(e.stops,[xi,nan,find('北京南'),st.home]);
-  assert.equal(e.toll,240);
+  assert.equal(e.toll,120);
   G.dispatch(); G.advance();
   const trip = st.trips[0];
   assert.equal(fees(st,'toll'),0);
@@ -181,11 +182,12 @@ function fees(st,type) {
   const bids = st.ai.flatMap(b => [b.intent,b.second]).filter(p => p && p.owner === a.id);
   G.station(nan).demands = [];
   const plans = [1,2,3].map(i => load('repeat'+i,nan,G.station(st.home).produce));
-  assert.deepEqual(plans.map(e => [e.toll,e.share,e.payees[a.id]]),[[120,300,420],[120,300,420],[60,150,210]]);
+  // 两端均为对手站，装货站 30 和卸货站 120 都要从第三次起减半。
+  assert.deepEqual(plans.map(e => [e.toll,e.share,e.payees[a.id]]),[[150,300,450],[150,300,450],[75,150,225]]);
   G.advance();
   assert.equal(fees(st,'share'),750);
-  assert.equal(fees(st,'toll'),300);
-  assert.equal(a.rentMonth,1050);
+  assert.equal(fees(st,'toll'),375);
+  assert.equal(a.rentMonth,1125);
   const sales = bids.reduce((sum,p) => sum + (G.ownerOf(p.targetId) === a.id ? 0 : p.price),0);
   assert.equal(a.cash,cash+a.rentMonth+a.income-a.lastSpend+sales);
   G.advance();

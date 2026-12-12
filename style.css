@@ -383,3 +383,28 @@ body{font-family:"Microsoft YaHei","PingFang SC",sans-serif}
 .ranking-actions{justify-content:flex-end;margin-top:16px}
 .ranking-actions .primary{width:auto;padding:7px 20px}
 @media(max-width:1050px){.brand-en,.brand .ver{display:none}#contest-score b{margin-right:7px}}
+
+/* 建站建议、固定线路和月度经营账 */
+.start-box{max-height:94vh;overflow-y:auto}
+.competition-choice,.guide-top,.line-buttons{display:flex;gap:8px;align-items:center}
+.competition-choice{margin:0 0 15px;font-size:12px;flex-wrap:wrap}
+.competition-choice label,.guide-top b,#ledger .hl{color:var(--accent)}
+.guide-top{justify-content:space-between}
+.guide-top .mini{flex:none}
+#supply-guide,.service,.job,#service-editor{padding:9px;background:var(--bg2);border:1px solid var(--line);font-size:11px;line-height:1.8;margin:7px 0}
+#supply-guide,.job{border-left:3px solid var(--accent)}
+.guide-path{line-height:1.6;margin:6px 0;color:var(--ink)}
+#supply-guide .guide-build,#line-save{background:var(--accent);color:var(--bg);border:1px solid #ffd07a;font-weight:bold}
+.guide-build,#save-service,#new-service{width:100%;margin-top:7px}
+#service-list>.dim,#supply-guide .dim,#service-editor .dim{font-size:11px;line-height:1.6}
+#service-editor>label{display:block;color:var(--dim);margin-top:4px}
+#service-editor select{width:100%;background:var(--bg);color:var(--ink);border:1px solid var(--line);padding:6px;font-size:12px}
+#line-summary,.line-buttons{margin-top:9px}
+.line-buttons .mini{flex:auto}
+#line-trains label{display:inline-flex;align-items:center;margin:0 6px 2px 0;cursor:pointer}
+#line-trains input{accent-color:var(--accent2)}
+#ledger details{border-top:1px solid var(--line);padding-top:6px}
+#ledger summary{color:var(--accent2);cursor:pointer;margin-bottom:6px}
+#station-card .buy{background:var(--accent);color:var(--bg);border:1px solid #ffd07a;padding:4px 7px}
+.job{color:var(--accent)}
+.run-replay{align-self:flex-start;color:var(--accent2);text-align:left}

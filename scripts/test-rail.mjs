@@ -6,6 +6,7 @@ globalThis.window = globalThis;
 await import('../data/network.js');
 await import('../src/rail.js');
 await import('../src/territory.js');
+await import('../src/operations.js');
 await import('../src/game.js');
 const N = window.NETWORK, G = window.Game;
 const read = file => JSON.parse(readFileSync(new URL('../data/national/' + file, import.meta.url)));
@@ -60,10 +61,16 @@ for (let i=1; i<chain.length; i++) {
   }
   assert.ok(G.buyCity(next.id));
   assert.equal(G.state.cash,cash-next.price);
+  assert.equal(G.ownerOf(next.id),null);
+  assert.ok(G.state.building[next.id]);
+  assert.ok(!G.cityCandidates().some(c => c.fromId === next.id));
+  G.advance();
+  assert.equal(G.ownerOf(next.id),'player');
 }
 G.init('north');
 assert.equal(G.buyCity(id('富裕')),false);
 assert.ok(G.buyCity(id('高头')));
+G.advance();
 assert.ok(G.cityCandidates().some(c => c.id === id('冯屯')));
 
 // 大连与唯一邻站大连北的默认产出相同，首单仍应能由一次买站完成。
@@ -72,6 +79,7 @@ G.init(dalian.id);
 assert.deepEqual(G.cityCandidates().map(c => c.name),['大连北']);
 assert.notEqual(dalian.demands[0].cargo,dalian.produce);
 assert.ok(G.buyCity(id('大连北')));
+G.advance();
 G.buyFacility('locomotive');
 G.acceptOrder(dalian.demands[0].id);
 assert.ok(G.estimate().valid);
@@ -111,6 +119,7 @@ for (const base of N.bases) {
   G.init(base.id);
   const starter = G.station(G.state.home).demands[0];
   G.buyCity(G.cityCandidates().find(c => c.produce === starter.cargo).id);
+  G.advance();
   G.buyFacility('locomotive');
   G.acceptOrder(starter.id);
   const e = G.estimate();
@@ -124,6 +133,7 @@ for (const base of N.bases) {
 
 G.reset('east');
 G.buyCity(id('仙林'));
+G.advance();
 G.buyFacility('locomotive');
 const fromXianlin = () => G.station(G.state.home).demands.find(d => d.cargo === G.station(id('仙林')).produce);
 const order = fromXianlin();
@@ -161,6 +171,7 @@ assert.equal(G.state.ledger.gross, plan.revenue);
 // 长途绕行时进入最后一段仍不能提前交付。
 G.reset('east');
 G.buyCity(id('仙林'));
+G.advance();
 G.buyFacility('locomotive');
 const longOrder = fromXianlin();
 longOrder.qty = 2;

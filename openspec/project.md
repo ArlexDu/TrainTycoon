@@ -10,7 +10,7 @@
 - 数据：`data/network.js`（`window.NETWORK`）、`data/national/index.json`、`data/national/network.json`。
 
 ## Global Singletons & Load Order
-`NETWORK` → `src/rail.js` 和 `src/territory.js`（挂载到 `NETWORK`）→ `Game`（`src/game.js`，经营核心 + `onChange/emit` 观察者）→ `GameMap`（`src/map.js`）→ `UI`（`src/ui.js`）→ `Tutorial`（`src/tutorial.js`）。
+`NETWORK` → `src/rail.js`、`src/territory.js`、`src/operations.js`（挂载到 `NETWORK`）→ `Game`（`src/game.js`，经营核心 + `onChange/emit` 观察者）→ `GameMap`（`src/map.js`）→ `UI`（`src/ui.js`）→ `Tutorial`（`src/tutorial.js`）。
 `UI.renderAll` 与 `Tutorial.checkProgress` 订阅 `Game.onChange`；状态在 `Game.init(base)` 后才创建。
 
 ## Domain Conventions
@@ -20,8 +20,13 @@
 - 玩家与 AI 沿实际铁路逐站扩张。每条支线搜到第一站即停，并校验 A* 最短路未经过其他车站。`neighborKm` 缓存相邻站的轨道里程，购站与买断按该里程计算，单次上限 150 公里。快车跳停不提供跨站购买权。中立车站可以通过，装卸货可使用四方已开通的车站。
 - 单站起步优先开放 60 公里内的小站与一般站。若范围内没有合适的站点，只开放最近的可购邻站。若首批邻站的产出全部与基地相同，本局会调整基地的产出，使首单可由一次买站完成。
 - `state.cities` 只存我方站点，`state.ai` 存三个对手，`state.discovered` 是四方站点的并集。`state.owner` 记录各站归属。经过对手站时在 `trip.tollLog` 锁定过路费及收款方，交付时结清并按目的地当时的归属分成。
-- AI 每月最多执行两项预告交易。首选补足货种和发展本地站点，第 8 月起第二个名额也考虑沿铁路接近玩家。AI 可以买断相邻站点，会给玩家保留最后一座站。AI 经营净收入按领地月产量总和 × 5 计算，每月上限 480。地图上的对手车点只展示路线。
-- 第 60 月或任一方控制 60 座枢纽的当月结算后结束，按净资产、站点数、累计利润排名。运行 `node scripts/test-rail.mjs` 与 `node scripts/test-territory.mjs` 验证。
+- 建设费按小站 300、一般站 550、枢纽 1,000 加每公里 4 计算，应用基地折扣后取整到 50。开工立即付款，`state.building` 记录施工站点，推进一个月后开通。施工期间不能在该站装卸或从该站继续扩张。运营中的站点可以即时买断或赎回。
+- `state.suggestion` 用建设成本搜索可达货源，比较至多八处候选。地图黄虚线标出逐站扩张路径。单趟收益按当前订单、运力和归属估算，不含建设投资、维护费和未来变动。
+- `state.lines` 中的固定线路独占分配的列车。推进时先补库存，再匹配未被手动草稿占用的真实需求，扣除在途数量，检查交期、区间容量和单趟利润。每月用同一套派车与交付逻辑结算。暂停保留列车，解散释放列车。线路净利扣除配车维护，站点维护只在公司账本统计。
+- `state.ledger` 逐笔汇总经营与投资现金流，`state.ledgers` 保存本局逐月账本。经营净利等于交付收入扣除发车费、过路费、分成和维护。建站、买车和站点交易单列。月末现金等于月初现金加经营净利和投资净额。
+- 开局可选择标准、近邻、激烈，调试参数分别为 `?base=north&difficulty=standard`、`close`、`intense`。目标起步间距分别约 1,500、600、230 公里，近距离局优先从同一铁路连通分量选站。
+- AI 每月最多执行两项预告交易。第 8 月起优先为接近玩家的线路预留预算。AI 可以买断相邻站点，会给玩家保留最后一座站。AI 经营净收入按领地月产量总和 × 25 计算，每月上限 1,250。地图上的对手车点只展示路线。
+- 第 60 月或任一方控制 60 座枢纽的当月结算后结束，按净资产、站点数、累计利润排名。运行 `node scripts/test-rail.mjs`、`node scripts/test-territory.mjs` 和 `node scripts/test-operations.mjs` 验证。
 - 渲染层只读状态，`Game.emit()` 触发被动刷新。
 
 ## Authoritative Design Docs
