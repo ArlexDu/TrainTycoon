@@ -79,7 +79,7 @@ if (st.draft.orderIds.length) {
 - `#app` 保持 `min-width:960px`；新增 `#viewport-hint`，仅在 `innerWidth < 1000` 时提示「建议窗口 ≥1000px 或收起侧栏」（不做完整断点重排），并在 `resize` 时更新。
 
 ## D11. 开局屏与教程精简
-- 开局屏：`.start-sub` 压到 1 行价值主张（≤30 字，如「这边产煤、那边缺货：接单派车赚差价」），原说明进 `#start-help` 折叠；`renderBaseCards()` 默认预选 —— IP 推荐可用时优先它，否则第一张预设卡，`#start-btn` 默认可用并显示基地名；卡片只显示 `b.lines[1]` 一条差异点，选中后完整加成在 `#start-info` 展示；`?base=` 直接开局路径、`begin()`、`initSearch()`、`initIpBase()` 协议不变。
+- 开局屏的 `.start-sub` 用一行说明玩法，详情放入 `#start-help`。路网就绪后 `renderBaseCards()` 展示四个方向的随机小站，首次默认选中东部站。卡片显示一项加成，选中后 `#start-info` 展示完整加成，`#start-btn` 显示实际站名。换一批保留已选方向和竞争强度。搜索和 `?base=` 仍可直接开局。
 - 教程：`STEPS` 由 8 步压到 3 步（① 接单发车 ② 推进结算 ③ 扩张升级），单步 `body` ≤40 字；`focus` 指向 `#demand-board` / `#advance` / `#city-shop` 等具体元素，**移除 `focus:'#map'` 整图 outline**；`.tut-focus` 由 3px outline 改为 2px 内发光 + 三角指示；`.tutorial` 宽度 400→320、`bottom` 调整到不压 `.map-hint`。
 - `check` / `checkProgress()` / `snapshotState()` / `tut-next.disabled` / `tutorial-btn` 重看协议保留，只给第 1 步设 `check`；`tut-step` 的 `01 / 08` 由 `render()` 按 `STEPS.length` 动态生成，不写死。
 

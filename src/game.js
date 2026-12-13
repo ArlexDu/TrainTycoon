@@ -575,15 +575,42 @@
     return changed;
   }
 
-  // 离指定坐标最近的单线小站（IP 推荐基地）
-  function nearestSingleStation(lon, lat) {
-    var center = { lon:lon, lat:lat }, best = null, bd = Infinity;
+  // 四个地理范围互斥，中部站点仍可通过搜索开局。
+  function startRegion(s) {
+    if (s.lon < 105) return 'west';
+    if (s.lat >= 39) return 'north';
+    if (s.lat <= 28) return 'south';
+    if (s.lon >= 115) return 'east';
+    return null;
+  }
+  function startingBases(seed, previous) {
+    if (!N.rail || !N.real.length) return [];
+    var pools = {east:[], south:[], west:[], north:[]}, choices = [];
     N.real.forEach(function (s) {
-      if (!s.singleLine || !canStart(s)) return;
-      var d = geoKm(center, s);
-      if (d < bd) { bd = d; best = s; }
+      var region = startRegion(s);
+      if (!region || s.tier !== 3 || !s.singleLine || isHubStation(s)) return;
+      // 上局可能调整过产出，按新局恢复后的货种筛选。
+      if (s.neighbors.some(function (i) {
+        var t = N.real[i];
+        return N.isStarterNeighbor(t,s.neighborKm[t.id]) && canExpand(s,t,1) &&
+          s.defaultProduce !== t.defaultProduce;
+      })) pools[region].push(s);
     });
-    return best;
+    N.bases.forEach(function (b, i) {
+      var anchor = homeStation(b);
+      var pool = pools[b.id].filter(function (s) { return N.rail.connected(anchor.id,s.id); });
+      if (!pool.length) return;
+      if (previous && pool.length > 1) {
+        pool = pool.filter(function (s) {
+          return !previous.some(function (p) { return p.stationId === s.id; });
+        });
+      }
+      var s = pick(pool,seed + ':' + b.id);
+      choices.push({ id:b.id, stationId:s.id, name:s.name, lon:s.lon, lat:s.lat,
+        title:DIRS[i] + '部小站', icon:b.icon, buff:b.buff,
+        lines:['开局仅有 ' + s.name + ' 一站',b.lines[1],b.lines[2]] });
+    });
+    return choices;
   }
   function searchStations(keyword, limit) {
     var k = String(keyword || '').trim();
@@ -606,14 +633,16 @@
       desc:'以 ' + s.name + ' 为基地开局，无额外加成。', buff:{},
       lines:['开局：仅 ' + s.name + ' 一座城，其余要买','无额外加成','按距离逐站解锁'] };
   }
-  function init(baseId,difficulty) {
+  // 推荐卡直接带入本批抽中的站点和区域加成，站名搜索与调试入口仍按 id 开局。
+  function init(start,difficulty) {
     var b;
-    if (baseId && N.realById[baseId]) b = customBaseFor(N.realById[baseId]);
-    else if (baseId && station(baseId) && N.real.length) b = customBaseFor(homeStation(station(baseId)));
-    else if (!baseId && state && state.base && state.base.id === 'custom') b = state.base;
-    else b = base(baseId || (state && state.base ? state.base.id : N.bases[0].id));
+    if (start && start.stationId) b = start;
+    else if (start && N.realById[start]) b = customBaseFor(N.realById[start]);
+    else if (start && station(start) && N.real.length) b = customBaseFor(homeStation(station(start)));
+    else if (!start && state) b = state.base;
+    else b = base(start);
     var buff = b.buff || {};
-    difficulty = difficulty || (!baseId && state && state.difficulty);
+    difficulty = difficulty || (!start && state && state.difficulty);
     state = {
       base: b,
       difficulty:difficulty === 'close' || difficulty === 'intense' ? difficulty : 'standard',
@@ -847,6 +876,6 @@
     tripTimeline:function (t) { return TT.visual(t,TT.now(state)); },
     netWorth:netWorth, advance:advance, advanceMinutes:advanceMinutes, tick:tick,
     setRunning:setRunning, changeSpeed:changeSpeed, reset:init,
-    nearestSingleStation: nearestSingleStation, searchStations: searchStations, initStation: init
+    startingBases:startingBases, searchStations: searchStations, initStation: init
   };
 })(window);

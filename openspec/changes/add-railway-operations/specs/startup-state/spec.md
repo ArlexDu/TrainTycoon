@@ -1,5 +1,20 @@
 # startup-state · Delta Spec
 
+## ADDED Requirements
+
+### Requirement: 按方位随机推荐小站
+普通开局 MUST 在本地使用已加载的全国路网按东、南、西、北各抽一座不同的三级单线小站，MUST NOT 请求 IP 定位。每座推荐站 MUST 能沿铁路买到 60 公里内提供首单货物的邻站。种子和上批候选相同时 MUST 得到相同的推荐结果。
+
+#### Scenario: 从推荐卡开局
+- **GIVEN** 全国路网已就绪，玩家选中西部小站
+- **WHEN** 开始经营
+- **THEN** 玩家只拥有卡片所示的真实站点，享受西部加成，买下一座邻站后即可取得首单货源
+
+#### Scenario: 重开与复盘
+- **GIVEN** 玩家从推荐卡开始经营
+- **WHEN** 调用 `Game.reset()`
+- **THEN** 沿用该站、区域加成和竞争强度，界面重置回选站页时才重新抽取候选
+
 ## MODIFIED Requirements
 
 ### Requirement: 开局候选收敛与需求保底

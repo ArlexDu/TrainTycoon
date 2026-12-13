@@ -42,7 +42,7 @@
 - [x] 6.1 `renderAll()` 用 `lastDay` 和 `st.day` 判断是否跨日。日结后 `#fb-last` 显示昨日净利、交付笔数或工业销售额及维护费，临时展开账本。
 - [ ] 6.2 `bind()` 内为 `data-cancel` 与 `#reset` 加 `window.confirm(...)`（明确后果，取消直接 return）；保留 `G.cancelTrip()` / `G.reset()` 原行为与计时器清理。
 - [ ] 6.3 `document.keydown` 加快捷键：`空格` = `G.advance()`（排除输入/选择/按钮/`.panel-head`/`.tabs` 焦点与模态开局屏）、`Esc` 逐层关闭图例 / 信息折叠 / 教程；仅实际处理时 `preventDefault()`。
-- [ ] 6.4 `src/tutorial.js` 的 `renderBaseCards()` 默认预选（IP 推荐可用优先，否则第一张预设卡）、`#start-btn` 默认可用并显示基地名、卡片只留 `b.lines[1]` 一条差异点、选中后 `#start-info` 展示完整加成；`#start-help` 折叠可展开；`begin()` / `initIpBase()` / `initSearch()` / `?base=` 路径不变。
+- [x] 6.4 `src/tutorial.js` 在路网就绪后预选四张随机小站卡的第一张，支持换一批。开始按钮显示站名，卡片展示一项加成，选中后显示完整加成。保留说明折叠、站名搜索和 `?base=` 直接开局。
 - [ ] 6.5 `STEPS` 8 → 3 步（① 接单发车 ② 推进结算 ③ 扩张升级），单步 `body` ≤40 字，`focus` 指向 `#demand-board` / `#advance` / `#city-shop`，移除 `focus:'#map'`；只给第 1 步设 `check`，`checkProgress()` / `snapshotState()` / `tut-next.disabled` / `tutorial-btn` 协议保留。
 - [ ] 6.6 `render()` 的 `tut-step` 由 `STEPS.length` 动态生成（不再写死 `01 / 08`）；核对 `setFocus()` 不产生整图 outline，教程浮层不压 `.map-hint`。
 

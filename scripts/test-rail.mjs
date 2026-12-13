@@ -38,6 +38,7 @@ assert.deepEqual(fork.route(['g0','g2']).passed,['g0','g1','g2']);
 
 G.init('east');
 assert.equal(G.pathBetween('g0','g1'), null);
+assert.deepEqual(G.startingBases(42),[]);
 N.registerNational(feed, geo);
 G.ensureNational();
 const rail = N.rail;
@@ -45,6 +46,42 @@ const id = name => N.real.find(s => s.name === name).id;
 assert.equal(G.state.home, id('镇江'));
 assert.equal(N.real.filter(s => rail.point(s.id)).length, Object.keys(geo.stations).length);
 assert.equal(G.searchStations('衡水南')[0].onRail, false);
+
+// 抽站只依赖种子和上批候选。换一批不能改动区域模板或已选中的实际站点。
+const first = G.startingBases(42);
+assert.deepEqual(first.map(b => b.id),['east','south','west','north']);
+assert.deepEqual(G.startingBases(42),first);
+assert.equal(new Set(first.map(b => b.stationId)).size,4);
+const second = G.startingBases(42,first);
+assert.equal(second.length,4);
+assert.ok(second.every((b,i) => b.stationId !== first[i].stationId));
+assert.notDeepEqual(G.startingBases(43),first);
+for (const b of first.concat(second)) {
+  const s = G.station(b.stationId);
+  assert.equal(s.name,b.name);
+  assert.equal(s.tier,3);
+  assert.ok(s.singleLine && rail.point(s.id));
+  assert.equal(b.id, s.lon < 105 ? 'west' : s.lat >= 39 ? 'north' : s.lat <= 28 ? 'south' : 'east');
+  if (b.id === 'east') assert.ok(s.lon >= 115);
+  assert.deepEqual(b.buff,G.base(b.id).buff);
+  G.init(b,'intense');
+  assert.deepEqual(G.state.cities,[s.id]);
+  assert.equal(G.state.ai.length,3);
+  const starter = s.demands[0];
+  const source = G.cityCandidates().find(c => c.type === 'buy' && c.produce === starter.cargo);
+  assert.ok(source && s.neighborKm[source.id] <= 60, b.name);
+  assert.ok(G.buyCity(source.id));
+  G.buyFacility('locomotive');
+  G.acceptOrder(starter.id);
+  assert.ok(G.estimate().valid);
+  G.reset();
+  assert.equal(G.state.home,s.id);
+  assert.equal(G.state.difficulty,'intense');
+  assert.deepEqual(G.state.base.buff,b.buff);
+  G.init(s.id);
+  assert.deepEqual(G.state.base.buff,{});
+}
+assert.deepEqual(G.startingBases(42),first);
 
 // 快车能直达扎兰屯，经营仍须逐站买入。齐齐哈尔南与榆树屯之间没有连续停靠的车次。
 G.init('north');
@@ -185,4 +222,4 @@ G.advance();
 assert.equal(G.state.ledger.gross, 0);
 G.advance();
 assert.equal(G.state.ledger.gross, 5000);
-console.log('铁路寻路、逐站扩张、四基地及尽头站首单、多站派车、断路与分日交付通过');
+console.log('铁路寻路、逐站扩张、四方随机小站、预设基地及尽头站首单、多站派车、断路与分日交付通过');

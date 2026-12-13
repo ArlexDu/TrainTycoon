@@ -37,12 +37,17 @@
 - **THEN** 先收起图例、再关闭教程，游戏状态不变
 
 ### Requirement: 开局屏 3 秒可决策
-`.start-sub` MUST 压到 1 行 ≤30 字的价值主张，原说明 MUST 移入 `#start-help` 折叠；`renderBaseCards()` MUST 默认预选（IP 推荐可用时优先，否则第一张预设卡），使 `#start-btn` 默认可用并显示基地名；卡片 MUST 只显示 1 条差异点，完整加成 MUST 在选中后由 `#start-info` 展示。`begin()`、`initIpBase()`、`initSearch()`、`?base=` 直接开局路径与 `start-btn` 的 `selected` 语义 MUST 保持。
+`.start-sub` MUST 用一行简述玩法，原说明 MUST 移入 `#start-help` 折叠。路网就绪后 `renderBaseCards()` MUST 默认预选第一张随机小站卡，启用 `#start-btn` 并显示实际站名。卡片 MUST 只显示一项加成，选中后由 `#start-info` 展示完整加成。站名搜索和 `?base=` MUST 保留直接开局能力。
 
 #### Scenario: 无需先选卡即可开始
-- **GIVEN** 首次打开 `http://127.0.0.1:5199/`（IP 定位失败）
+- **GIVEN** 首次打开 `http://127.0.0.1:5199/`
 - **WHEN** 开局屏渲染完成
-- **THEN** 第一张预设卡为选中态、`开始经营 ▶` 可用且文案含基地名、价值主张仅一行
+- **THEN** 东部小站卡为选中态，开始按钮可用且文案含基地名，玩法简介只有一行
+
+#### Scenario: 更换推荐站点
+- **GIVEN** 已选中北部小站和近邻难度，各方向均有其他候选
+- **WHEN** 点击「换一批」
+- **THEN** 四个方向各更换一站，仍选中北部和近邻难度，开始按钮同步显示新的北部站名
 
 #### Scenario: 调试入口不受影响
 - **GIVEN** URL 为 `?base=east&z=6&lng=...&lat=...`

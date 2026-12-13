@@ -4,6 +4,9 @@
   var SHARE = [0, 0.30, 0.20, 0.10], TOLL = [0, 120, 70, 30], PREMIUM = [0, 2, 1.4, 1];
   function byId(a, b) { return a.id < b.id ? -1 : (a.id === b.id ? 0 : 1); }
 
+  // 推荐基地和开局购站使用同一套邻站范围。
+  N.isStarterNeighbor = function (s, km) { return s.tier !== 1 && km <= 60; };
+
   function chooseBases(home, rules, mode) {
     var pool = [], best = [], score = -Infinity;
     // 近距离局优先用同一连通铁路上的小站，沿线分散，避免在同一城扎堆。
@@ -115,7 +118,7 @@
       // 单站起步先经营周边的非枢纽。线路稀疏时保留最近一站，避免无路可走。
       if (a.cities.length === 1) {
         var neutral = candidates.filter(function (c) { return !c.owner; });
-        var local = neutral.filter(function (c) { return c.tier !== 1 && c.distance <= 60; });
+        var local = neutral.filter(function (c) { return N.isStarterNeighbor(c,c.distance); });
         if (!local.length && neutral.length) {
           local.push(neutral.sort(function (x,y) { return x.distance - y.distance || byId(x,y); })[0]);
         }

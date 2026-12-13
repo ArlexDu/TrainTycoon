@@ -152,7 +152,7 @@
   function registerNational(feed, geo) {
     REAL.length = 0;
     Object.keys(realById).forEach(function (k) { delete realById[k]; });
-    // 车次停靠次数 ≤2 视为「单线小站」，用于 IP 推荐基地
+    // 停靠 1–2 次的站标为「单线小站」，供开局抽选和搜索使用。
     var stops = feed.stations || [], trips = new Float32Array(stops.length);
     var rail = global.NETWORK.rail = geo ? global.NETWORK.createRailGraph(geo, stops) : null;
     // 时刻表只用于统计停站次数。可扩张的邻站由实际轨道和道岔决定。

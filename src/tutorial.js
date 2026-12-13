@@ -6,14 +6,13 @@
   function esc(s) { return String(s).replace(/[&<>"]/g, ''); }
 
   var selected = null, active = false, current = null, initialLedger = null, focusEl = null;
-  var ipTried = false, userPicked = false, legendShown = false;
+  var choices = [], legendShown = false;
   var industry = null;
   var STEPS = ['开站','买车','接单','发车','结算','备料','建厂','生产','卖出'];
 
-  // 统一开局入口：预设小城 id、IP 推荐 / 搜索到的真实站点 id 都可传入
-  function begin(id) {
+  function begin(base) {
     el('start-screen').classList.add('hidden');
-    G.init(id,el('difficulty').value);
+    G.init(base,el('difficulty').value);
     global.GameMap.focusHome();
     if (global.UI && global.UI.resetPanels) global.UI.resetPanels();
     start();
@@ -24,37 +23,11 @@
     }
     global.UI.toast('基地已选定：' + G.state.base.name + ' · ' + G.state.base.title);
   }
-  // IP 定位 → 附近单线小站；失败时退回搜索 / 预设小城
-  function initIpBase() {
-    if (ipTried) return;
-    if (!N.real.length) { G.onChange(function () { if (N.real.length) initIpBase(); }); return; }
-    ipTried = true;
-    var box = el('ip-base'), ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 3500);
-    fetch('https://ipwho.is/', ctrl ? { signal:ctrl.signal } : undefined)
-      .then(function (r) { return r.json(); })
-      .then(function (j) {
-        clearTimeout(timer);
-        if (!j || !isFinite(j.latitude) || !isFinite(j.longitude)) throw new Error('bad ip');
-        var st = G.nearestSingleStation(j.longitude, j.latitude);
-        if (!st) throw new Error('no station');
-        var place = j.city || j.region || '当前网络';
-        box.innerHTML = '<div class="ip-card" data-ip-base="' + esc(st.id) + '">' +
-          '<div class="bc-top"><span class="bc-icon">⌖</span>' + esc(st.name) + '</div>' +
-          '<div class="bc-title">IP 所在地周边 · 单线小站</div>' +
-          '<div class="bc-desc">' + esc(place) + ' 附近，车次停靠 ≤2 的小站；点此以它为基地开局。</div></div>';
-        if (!userPicked) select(st.id);
-      })
-      .catch(function () {
-        clearTimeout(timer);
-        box.innerHTML = '<span class="dim">IP 定位不可用，可搜索站点或选预设小城</span>';
-      });
-  }
   function initSearch() {
     var input = el('base-search'), out = el('base-results');
     function render() {
       var k = input.value.trim();
-      if (!k) { out.innerHTML = '<span class="dim">输入站名即可选择基地</span>'; return; }
+      if (!k) { out.innerHTML = ''; return; }
       if (!N.real.length) { out.innerHTML = '<span class="dim">站点数据加载中…</span>'; return; }
       var list = G.searchStations(k, 8);
       out.innerHTML = list.length ? list.map(function (s) {
@@ -72,32 +45,37 @@
   }
 
   function select(id) {
-    selected = id;
-    var real = N.realById[id];
-    var b = real ? { name:real.name, title:'自选小站', lines:['', '无额外加成', '按距离逐站解锁'] } : G.base(id);
+    selected = choices.filter(function (b) { return b.id === id; })[0];
     Array.prototype.forEach.call(el('base-cards').children, function (c) {
-      c.classList.toggle('on', c.getAttribute('data-base') === id);
+      var on = c.getAttribute('data-base') === id;
+      c.classList.toggle('on', on);
+      c.setAttribute('aria-pressed', String(on));
     });
-    el('start-info').textContent = '基地 ' + b.name + ' · ' + b.title + ' · ' + b.lines[1] + ' / ' + b.lines[2];
+    el('start-info').textContent = selected.title + ' · ' + selected.lines[1] + ' / ' + selected.lines[2];
     el('start-btn').disabled = false;
-    el('start-btn').textContent = '以 ' + b.name + ' 为基地开始 ▶';
+    el('start-btn').textContent = '以 ' + selected.name + ' 为基地开始 ▶';
   }
   function renderBaseCards() {
-    el('base-cards').innerHTML = N.bases.map(function (b) {
-      return '<div class="base-card" data-base="' + b.id + '">' +
-        '<div class="bc-top"><span class="bc-icon">' + b.icon + '</span>' + b.name + '</div>' +
-        '<div class="bc-title">' + b.title + '</div>' +
-        '<div class="bc-desc">' + b.lines[1] + '</div>' +
-        '</div>';
+    if (!N.rail || !N.real.length) return;
+    // 只在玩家进入选站页或主动换一批时取种子，对局内的刷新不重新抽站。
+    var seed = global.crypto && global.crypto.getRandomValues ?
+      global.crypto.getRandomValues(new Uint32Array(1))[0] : Date.now();
+    choices = G.startingBases(seed,choices);
+    el('base-search').disabled = false;
+    el('reroll-bases').disabled = !choices.length;
+    if (!choices.length) {
+      selected = null;
+      el('start-info').textContent = '没有可推荐的小站，请搜索站名开局';
+      el('start-btn').disabled = true;
+      return;
+    }
+    el('base-cards').innerHTML = choices.map(function (b) {
+      return '<button type="button" class="base-card" data-base="' + b.id + '" data-station-id="' + b.stationId + '">' +
+        '<span class="bc-title">' + b.title + '</span>' +
+        '<span class="bc-top"><span class="bc-icon">' + b.icon + '</span>' + esc(b.name) + '</span>' +
+        '<span class="bc-desc">' + b.lines[1] + '</span></button>';
     }).join('');
-    el('base-cards').onclick = function (e) {
-      var card = e.target.closest('[data-base]');
-      if (!card) return;
-      userPicked = true;
-      select(card.getAttribute('data-base'));
-    };
-    var ip = el('ip-base').querySelector('[data-ip-base]');
-    select(ip ? ip.getAttribute('data-ip-base') : N.bases[0].id);
+    select(selected && choices.some(function (b) { return b.id === selected.id; }) ? selected.id : choices[0].id);
   }
 
   function amount(n) { return n.toLocaleString('zh-CN'); }
@@ -311,12 +289,11 @@
   }
 
   function init() {
-    renderBaseCards();
-    initIpBase();
     initSearch();
-    el('ip-base').onclick = function (e) {
-      var c = e.target.closest('[data-ip-base]');
-      if (c) begin(c.getAttribute('data-ip-base'));
+    el('reroll-bases').onclick = renderBaseCards;
+    el('base-cards').onclick = function (e) {
+      var card = e.target.closest('[data-base]');
+      if (card) select(card.getAttribute('data-base'));
     };
     el('start-btn').onclick = function () { if (selected) begin(selected); };
     el('tut-next').onclick = next;
@@ -343,12 +320,16 @@
     if (Object.prototype.hasOwnProperty.call(modes,params.get('difficulty'))) difficulty.value = params.get('difficulty');
     difficulty.onchange = function () { el('difficulty-note').textContent = modes[this.value]; };
     difficulty.onchange();
-    if (auto && (N.bases.some(function (b) { return b.id === auto; }) || N.realById[auto])) {
-      selected = auto;
-      begin(auto);
-      var z = parseFloat(params.get('z')), lng = parseFloat(params.get('lng')), lat = parseFloat(params.get('lat'));
-      if (isFinite(z) && isFinite(lng) && isFinite(lat)) global.GameMap.debugView(z, lng, lat);
+    function showStart() {
+      if (G.state || choices.length) return;
+      if (auto && (N.bases.some(function (b) { return b.id === auto; }) || N.realById[auto])) {
+        begin(auto);
+        var z = parseFloat(params.get('z')), lng = parseFloat(params.get('lng')), lat = parseFloat(params.get('lat'));
+        if (isFinite(z) && isFinite(lng) && isFinite(lat)) global.GameMap.debugView(z, lng, lat);
+      } else renderBaseCards();
     }
+    G.onChange(showStart);
+    showStart();
   }
 
   // 重置回基地选择页：清空开局浮层之外的临时界面状态
@@ -359,6 +340,8 @@
     if (lg && lg.classList.contains('open')) el('legend-toggle').click();
     var ms = el('more-stats');
     if (ms) ms.classList.add('hidden');
+    el('base-search').value = '';
+    el('base-search').oninput();
     renderBaseCards();
   }
 
