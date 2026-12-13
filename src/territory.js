@@ -47,11 +47,11 @@
     st.id = 'player'; st.name = '我方'; st.color = N.factionColors[0];
     st.ai = []; st.owner = {}; st.discovered = []; st.links = {}; st.lost = {};
     st.events = []; st.profit = 0; st.revision = 0; st.finished = null;
-    st.monthLimit = 60; st.hubGoal = 60;
+    st.dayLimit = 60; st.hubGoal = 60;
     function actor(id) { return actors[id]; }
     function owner(id) { return st.owner[id] || null; }
     function log(type, id, message) {
-      st.events.unshift({ month:st.month, type:type, city:id, message:message });
+      st.events.unshift({ day:st.day, type:type, city:id, message:message });
       if (st.events.length > 120) st.events.pop();
     }
     function claim(a, id, price, from) {
@@ -106,7 +106,7 @@
         var c = near[id], s = station(id);
         c.type = !c.owner ? 'buy' : (a === st && st.lost[id] !== undefined ? 'redeem' : 'takeover');
         c.price = !c.owner ? rules.cityPrice(c.distance,a.id,s.tier) : quote(s,a,c.distance);
-        c.cooldown = c.type === 'takeover' ? Math.max(0, (cooledUntil[id] || 0) - st.month) : 0;
+        c.cooldown = c.type === 'takeover' ? Math.max(0, (cooledUntil[id] || 0) - st.day) : 0;
         c.stock = s.stock; c.stockCap = s.stockCap; c.rate = s.rate;
         c.demand = s.demands[0] || rules.candidateDemand(s);
         c.lineNeighbor = !!c.fromId;
@@ -139,11 +139,11 @@
       st.owner[c.id] = station(c.id).owner = a.id;
       if (c.fromId) st.links[c.id] = c.fromId;
       else delete st.links[c.id];
-      cooledUntil[c.id] = st.month + 3;
+      cooledUntil[c.id] = st.day + 3;
       if (seller === st) {
         rules.invest('出售 ' + c.name,c.price);
         st.lost[c.id] = c.distance;
-        a.takeoverCooldown = st.month + 2;
+        a.takeoverCooldown = st.day + 2;
       }
       if (a === st) delete st.lost[c.id];
       st.revision++;
@@ -179,7 +179,7 @@
       a.cities.forEach(function (id) { goods[station(id).produce] = true; });
       var options = neighbors(a).filter(function (c) {
         return !c.cooldown && c.price <= left && (c.owner !== 'player' ||
-          (a.takeoverCooldown <= st.month && st.cities.length > 1));
+          (a.takeoverCooldown <= st.day && st.cities.length > 1));
       });
       function compare(x,y) {
         return Number(!!x.owner) - Number(!!y.owner) ||
@@ -220,7 +220,7 @@
           var c = current[p.targetId];
           if (!c || c.owner !== p.owner || c.price !== p.price || c.type !== p.type ||
               c.cooldown || c.price > left || (c.owner === 'player' &&
-                (a.takeoverCooldown > st.month || st.cities.length <= 1))) {
+                (a.takeoverCooldown > st.day || st.cities.length <= 1))) {
             log('cancel', p.targetId, a.name + ' 放弃' + station(p.targetId).name + ' · 目标已变化');
             return;
           }
@@ -233,14 +233,14 @@
           a.gained++; spent += c.price; left -= c.price;
         });
         a.lastBudget = a.budget; a.lastSpend = spent;
-        // 轻量经营以各站月产能折算净收入，不生成 AI 订单或占用区间。
+        // 轻量经营以各站日产能折算净收入，不生成 AI 订单或占用区间。
         var production = a.cities.reduce(function (sum,id) { return sum + station(id).rate; }, 0);
         a.income = Math.min(1250, production * 25);
         a.cash += a.income; a.profit += a.income;
       });
     }
     function preview() {
-      var hops = st.month > 7 ? frontier() : null;
+      var hops = st.day > 7 ? frontier() : null;
       st.ai.forEach(function (a) { a.budget = budget(a); forecast(a,hops); });
     }
     function hubs(a) {
@@ -254,10 +254,10 @@
         return y.worth - x.worth || y.count - x.count || y.profit - x.profit || byId(x,y);
       });
     }
-    function endMonth() {
+    function endDay() {
       var leader = [st].concat(st.ai).filter(function (a) { return hubs(a) >= st.hubGoal; })[0];
-      if (!leader && st.month <= st.monthLimit) { preview(); return; }
-      st.finished = { month:st.month - 1, ranking:ranking(),
+      if (!leader && st.day <= st.dayLimit) { preview(); return; }
+      st.finished = { day:st.day - 1, ranking:ranking(),
         reason:leader ? leader.name + ' 控制 ' + st.hubGoal + ' 座枢纽' : '赛期结束' };
       st.ai.forEach(function (a) { a.intent = a.second = null; });
     }
@@ -266,8 +266,8 @@
       if (!o || o === 'player') return { owner:o, toll:0, share:0 };
       return { owner:o, toll:TOLL[tier] * scale, share:Math.round((reward || 0) * SHARE[tier] * scale) };
     }
-    function beginMonth() {
-      st.ai.forEach(function (a) { a.rentMonth = 0; });
+    function beginDay() {
+      st.ai.forEach(function (a) { a.rentDay = 0; });
     }
     function visit(id) {
       uses[id] = (uses[id] || 0) + 1;
@@ -276,8 +276,8 @@
     function pay(o, id, amount, type, items, lineId) {
       if (!amount) return;
       var a = actor(o), cap = 2000 + 200 * a.cities.length;
-      var credit = Math.max(0,Math.min(amount,cap - a.rentMonth));
-      a.rentMonth += credit; a.cash += credit; a.profit += credit;
+      var credit = Math.max(0,Math.min(amount,cap - a.rentDay));
+      a.rentDay += credit; a.cash += credit; a.profit += credit;
       st.cash -= amount;
       var label = (type === 'toll' ? '过路费' : '交付分成') + ' · ' + station(id).name + ' → ' + a.name;
       items.push({ type:type, owner:o, city:id, label:label, value:-amount, lineId:lineId });
@@ -290,15 +290,15 @@
       chooseBases(station(st.home),rules,st.difficulty).forEach(function (b,i) {
         var a = { id:'ai' + (i+1), name:b.base.title, color:N.factionColors[i+1], home:b.s.id,
           cities:[], fleet:[], cash:10000, citySpent:0, profit:0, takeoverCooldown:0,
-          gained:0, income:0, rentMonth:0, intent:null, second:null };
+          gained:0, income:0, rentDay:0, intent:null, second:null };
         actors[a.id] = a; st.ai.push(a);
         claim(a,a.home,0,null);
       });
       preview();
     }
     return { actor:actor, owner:owner, validate:validate, neighbors:neighbors, buy:buy, price:price,
-      turn:turn, endMonth:endMonth, ranking:ranking, rentFor:rentFor, pay:pay,
-      beginMonth:beginMonth, visit:visit, uses:function () { return uses; },
+      turn:turn, endDay:endDay, ranking:ranking, rentFor:rentFor, pay:pay,
+      beginDay:beginDay, visit:visit, uses:function () { return uses; },
       clearUses:function () { uses = {}; } };
   };
 })(window.NETWORK);

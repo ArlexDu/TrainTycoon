@@ -1,13 +1,13 @@
 # Tasks: implement-order-driven-core
 
 > 权威设计见 `docs/requirements-order-driven.md` 第 0–9 章。每组按顺序执行；同一组内可并行。
-> **状态**：第 1 组为唯一待办（开局规则）；第 2–6 组描述的订单驱动核心已在代码中实现，按回归核对处理，不要重复实现；第 7 组照常执行。
+> 开局已按下列 1.1–1.4 实现。第 2–7 组为初版清单，包含已替换的实现方案。实际铁路、经营与货场验收记录见 [铁路经营](../add-railway-operations/tasks.md)、[体素货场](../add-voxel-freight-yards/tasks.md) 和 [日内运行](../update-daily-rail-simulation/tasks.md)。
 
 ## 1. 开局规则
-- [ ] 1.1 `src/game.js` 的 `initialCities()` 改为只返回基地、`ensureNational()` 不再补圈；`init()` 中 `state.cash = 10000 + buff.cash`、`state.fleet = []`。
-- [ ] 1.2 商店新增「购买列车」项与 `trainPrice() = 1600 + 600 * fleet.length`，与换代分开；`BASES.buff.cars:1` 改为等值初始资金。
-- [ ] 1.3 `cityCandidates()` 开局用 `perDir=1` 且最多 4 座，已解锁 5 城后放宽到 `perDir=2`；开局保底 2–3 条需求。
-- [ ] 1.4 基地自带 `produce`/`rate`/`stock` 与 1 条初始需求；`index.html` 的 `start-sub`、`BASES[].lines`、`src/tutorial.js` 前几步与图例文案同步。
+- [x] 1.1 `src/game.js` 的 `initialCities()` 改为只返回基地、`ensureNational()` 不再补圈；`init()` 中 `state.cash = 10000 + buff.cash`、`state.fleet = []`。
+- [x] 1.2 商店新增「购买列车」项与 `locomotivePrice() = 1600 + 600 * fleet.length`，与换代分开；`BASES.buff.cars:1` 改为等值初始资金。
+- [x] 1.3 `cityCandidates()` 开局用 `perDir=1`，已解锁 5 城后放宽到 `perDir=2`。AI 预告目标额外保留。基地保底一条可配对需求，购站后追加该站的需求。
+- [x] 1.4 基地自带 `produce`/`rate`/`stock` 与 1 条初始需求；`index.html` 的 `start-sub`、`BASES[].lines`、`src/tutorial.js` 前几步与图例文案同步。
 
 ## 2. 数据层
 - [ ] 2.1 `data/network.js` 的 `CARGO` 扩到 4–6 种，加 `icon`、去 `cap/load`，统一 1 节车厢 = 1 单位。
@@ -16,16 +16,16 @@
 - [ ] 2.4 `src/map.js` 顶部补齐每种资源的 `CARGO_VOX` 体素配色。
 
 ## 3. 列车与装载
-- [ ] 3.1 删除 `state.cars`、`draft.cars`/`freq`、`fleet[].cars`、`allocatedCars()`、`maxCars()`、`platformMaxCars()`、`maxFreq()`、`clampDraft()` 编组裁剪、两个滑块与「加挂一节车厢」商店项。
-- [ ] 3.2 `fleet[]` 改为列车实体 `{id,name,status,tripId,progress,phase}`；车厢数取 `G.train(state.train).haul`。
+- [x] 3.1 删除 `state.cars`、`draft.cars`/`freq`、`fleet[].cars`、`allocatedCars()`、`maxCars()`、`platformMaxCars()`、`maxFreq()`、`clampDraft()` 编组裁剪、两个滑块与「加挂一节车厢」商店项。
+- [x] 3.2 `fleet[]` 改为列车实体 `{id,name,status,tripId,progress,phase}`；车厢数取 `G.train(state.train).haul`。
 - [ ] 3.3 `state.draft` 改为 `{orderIds,trainId,stops,load}`；实现 `assignCars()` 背包分配与 `dispatch()`，`stops` 由 `pathBetween()` 自动补全。
-- [ ] 3.4 `intervalsOf`/`usedCapacity` 语义改为同时在途列车占用区间数；`platform` 设施改为影响单站装卸或移除。
+- [x] 3.4 `intervalsOf`/`usedCapacity` 语义改为同时在途列车占用区间数；`platform` 设施改为影响单站装卸或移除。
 
 ## 4. 需求与月度闭环
 - [ ] 4.1 实现 `generateDemands()`（确定性、每城 ≤2、货种不重复且不与产出同类、`due`/`reward`）、需求到期与下月预览。
 - [ ] 4.2 重写 `advance()`：产站补库存 → `tickTrains()` 按 `distancePerMonth` 推进 → 逐站装卸与 `deliver()` → 需求到期/生成 → 月末维护费与 `ledger` → `month++` → `emit()`。
 - [ ] 4.3 重写 `economics()` 为出车预估与交付结算共用；`estimate()` 保留给派车面板；`launch()` 改 `dispatch()`，处理 `LAUNCH_FEE`、库存扣减与列车锁定。
-- [ ] 4.4 `renderLedger()` 增加交付收入明细；`renderStats` 增加「待满足需求 / 在途列车」。
+- [x] 4.4 `renderLedger()` 增加交付收入明细；`renderStats` 增加「待满足需求 / 在途列车」。
 
 ## 5. 地图
 - [ ] 5.1 `stations()` 加供需徽标、LOD 三档、筛选器与 `dim` 淡化；`realStationLabels()` 共用网格避让。
@@ -36,7 +36,7 @@
 ## 6. UI 与结算面板
 - [ ] 6.1 `index.html` 增加需求板面板、详情卡容器、筛选工具栏、商店列车项；移除两个滑块与相关标签。
 - [ ] 6.2 `src/ui.js` 新增 `renderDemandBoard()`、`renderDispatch()`、`renderStationCard()`；`renderDraft` → 派车面板；删除滑块绑定；`facilityList()` 区分购买列车与换代。
-- [ ] 6.3 `renderTimeline()` 改为在途进度/ETA 列表，`updateTicks()` 同步调整。
+- [x] 6.3 `renderTimeline()` 改为在途进度/ETA 列表，`updateTicks()` 同步调整。
 - [ ] 6.4 `style.css` 补徽标筛选器、需求板条目、详情卡、装载分配控件样式。
 
 ## 7. 教程与验证

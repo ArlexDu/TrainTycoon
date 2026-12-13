@@ -8,7 +8,7 @@
   var draftPlan = null, gameLinesSig = '';
   var cityCand = {}, cityCandSig = '';
   var filterMode = 'all', filterCargo = '', focusedOrder = null;
-  var followTripId = null, followProgress = -1;
+  var followTripId = null, followTrain = null, followProgress = -1;
   var CARGO_VOX = {
     coal:        { base:'#6d6352', light:'#948872', dark:'#3f3930' },
     ore:         { base:'#8a6244', light:'#bd8e66', dark:'#4b3424' },
@@ -123,7 +123,7 @@
       var x = Math.round(t.x) + 7 + i * 7, y = Math.round(t.y) - 9;
       ctx.beginPath(); ctx.arc(x, y, 2.5, 0, Math.PI * 2);
       ctx.fillStyle = c.color; ctx.fill();
-      if (d.due - st.month <= 2) { ctx.strokeStyle = '#d9645c'; ctx.lineWidth = 1; ctx.stroke(); }
+      if (d.due - st.day <= 2) { ctx.strokeStyle = '#d9645c'; ctx.lineWidth = 1; ctx.stroke(); }
     });
   }
   function stations(st) {
@@ -166,64 +166,33 @@
     var point = N.railPosition(trip.route, progress), pixel = project(point[0], point[1]);
     return { x:pixel.x, y:pixel.y, lon:point[0], lat:point[1] };
   }
-  // 表现层行程时间线（不改月度结算）：出发前装货 → 在途 → 到站卸货 → 完成
-  // 装卸按货种计费，单位为「秒 / 节车厢」，逐节装卸时数字随之变化
-  var HANDLE_SEC = { cotton:1, coal:1.5, grain:1.2, ore:1.4, electronics:0.8 };
-  var MOVE_SEC = 9;
-  var tripPlanCache = new WeakMap();
-  function planFor(trip) {
-    if (tripPlanCache.has(trip)) return tripPlanCache.get(trip);
-    var cars = [], sec = 0;
-    trip.load.forEach(function (l) {
-      var per = HANDLE_SEC[l.cargo] || 1;
-      for (var q = 0; q < l.units; q++) { cars.push(l.cargo); sec += per; }
-    });
-    var plan = { cars:cars, handleSec:sec, born:null };
-    tripPlanCache.set(trip, plan);
-    return plan;
-  }
-  function handledCars(plan, sec) {
-    var acc = 0, n = 0;
-    for (var i = 0; i < plan.cars.length; i++) {
-      acc += HANDLE_SEC[plan.cars[i]] || 1;
-      if (acc <= sec + 1e-6) n++;
-    }
-    return n;
-  }
-  function tripTimeline(trip, now) {
-    var p = planFor(trip);
-    if (p.born === null) p.born = now;
-    var age = Math.max(0, now - p.born) / 1000;
-    var h = p.handleSec, moveEnd = h + MOVE_SEC, doneSec = moveEnd + h;
-    var overall = Math.min(1, age / (doneSec || 1));
-    if (age < h) {
-      var n = handledCars(p, age);
-      return { phase:'loading', progress:0, overall:overall,
-        cars:p.cars.slice(0, n), total:p.cars.length, ratio:age / (h || 1) };
-    }
-    if (age < moveEnd) {
-      return { phase:'moving', progress:(age - h) / MOVE_SEC, overall:overall,
-        cars:p.cars.slice(), total:p.cars.length, ratio:0 };
-    }
-    if (age < doneSec) {
-      var left = p.cars.length - handledCars(p, age - moveEnd);
-      return { phase:'unloading', progress:1, overall:overall,
-        cars:p.cars.slice(0, left), total:p.cars.length, ratio:(age - moveEnd) / (h || 1) };
-    }
-    return { phase:'done', progress:1, overall:1, cars:[], total:p.cars.length, ratio:1 };
-  }
-  function visualProgress(trip, now) { return tripTimeline(trip, now).progress; }
-  // 地图上的列车缩为一个点（与站点圆点同一套像素表现），选中时加方框
+  var lastTrainData = '';
+  // 车厢沿同一条轨道向后取点，近看保留车厢间隔，缩远时只保留车头。
   function trains(st, now) {
     trainPos = [];
     var dots = [];
     st.trips.forEach(function (trip) {
-      var v = visualProgress(trip, now);
-      var pos = positionOn(trip, v);
+      var pos = positionOn(trip,trip.progress);
       if (!pos) return;
       trainPos.push({ id:trip.id, x:pos.x, y:pos.y });
+      var tl = G.tripTimeline(trip), selected = followTripId === trip.id;
+      var step = 40075*Math.cos(pos.lat*Math.PI/180)*13/(512*Math.pow(2,map.getZoom()));
+      if (map.getZoom() >= 9 || selected) {
+        for (var k=trip.schedule.haul; k>0; k--) {
+          var center = trip.progress - step*k/trip.route.km, half = step*0.36/trip.route.km;
+          if (center < half) continue;
+          var cargo = tl.cars[k-1], good = N.cargo[cargo] || N.products[cargo];
+          var car = positionOn(trip,center);
+          trainPos.push({id:trip.id,x:car.x,y:car.y});
+          dots.push({type:'Feature',geometry:{type:'LineString',coordinates:[
+            N.railPosition(trip.route,center-half),[car.lon,car.lat],N.railPosition(trip.route,center+half)
+          ]},properties:{car:good ? good.color : '#667989'}});
+        }
+      }
+      var color = tl.phase === 'waiting' ? '#ef9950' : tl.phase === 'unloading' ? '#47e3c4' :
+        tl.phase === 'loading' ? '#ffd27a' : G.train(trip.schedule.model).color;
       dots.push({ type:'Feature', geometry:{ type:'Point', coordinates:[pos.lon, pos.lat] },
-        properties:{ sel:followTripId === trip.id } });
+        properties:{sel:selected,engine:color,docked:tl.phase !== 'moving'} });
     });
     if (servicePlan && servicePlan.start) {
       var progress = (now-servicePlan.start) / 5500;
@@ -234,20 +203,24 @@
     }
     if (map.getZoom() >= 6) st.ai.forEach(function (a,i) {
       var route = shuttles[a.id];
-      if (!route) return;
-      var phase = (now / 13000 + i * 0.6) % 2;
+      if (!route || !route.km) return;
+      var phase = (N.timetable.now(st)*80/60/route.km + i*0.6) % 2;
       dots.push({ type:'Feature', geometry:{ type:'Point', coordinates:N.railPosition(route, Math.min(phase,2-phase)) },
         properties:{ sel:false, aiColor:a.color } });
     });
     var src = map.getSource('train-pts');
-    if (src) src.setData(collection(dots));
+    var data = JSON.stringify(dots);
+    if (src && data !== lastTrainData) {
+      lastTrainData = data;
+      src.setData(collection(dots));
+    }
   }
   // 底部节拍条读取同一份视觉进度（只读，不改 Game.state）
   function tripVisual(id) {
     var st = G.state;
     if (!st) return null;
     var trip = st.trips.filter(function (t) { return t.id === id; })[0];
-    return trip ? tripTimeline(trip, global.performance.now()) : null;
+    return trip ? G.tripTimeline(trip) : null;
   }
 
   function pickStation(m) {
@@ -292,7 +265,8 @@
       draftPlan = null; gameLinesSig = ''; followTripId = null; followProgress = -1;
       var rs = map.getSource('selected-rail-geo'), ts = map.getSource('train-pts');
       if (rs) rs.setData(collection([]));
-      if (ts) ts.setData(collection([]));
+      if (ts && lastTrainData) ts.setData(collection([]));
+      lastTrainData = '';
     }
   }
   // 静止时维持列车动画；相机变化的帧交给 map 'render' 事件立即重绘
@@ -323,7 +297,7 @@
   }
   // 缓存可解锁候选，供地图上的虚线标记使用
   function syncCityCandidates(st) {
-    var sig = [st.home,st.revision,st.month].join('/');
+    var sig = [st.home,st.revision,st.day].join('/');
     if (sig === cityCandSig) return;
     cityCandSig = sig;
     cityCand = {};
@@ -471,7 +445,7 @@
     var src = map.getSource('selected-rail-geo');
     if (!src) return;
     var trip = followTripId && st.trips.filter(function (t) { return t.id === followTripId; })[0];
-    var plan = trip || servicePlan || draftPlan;
+    var plan = trip || servicePlan || draftPlan || (st.trips.length === 1 && st.trips[0]);
     var sig = plan ? plan.stops.join(',') : '';
     if (sig === gameLinesSig) return;
     gameLinesSig = sig;
@@ -513,17 +487,19 @@
   // 选中在途列车：镜头跟随其进度，并标注起点 / 终点
   function followTrip(id) {
     followTripId = id; followProgress = -1;
+    var t = G.state && G.state.trips.filter(function (x) { return x.id === id; })[0];
+    followTrain = t ? t.trainId : null;
     if (G.state) { draw(global.performance.now()); G.emit(); }
   }
   function followNow(st, now) {
     if (!followTripId) return;
     var trip = st.trips.filter(function (t) { return t.id === followTripId; })[0];
     if (!trip) { followTripId = null; followProgress = -1; return; }
-    var v = visualProgress(trip, now);
-    if (Math.abs(v - followProgress) < 0.004) return;
+    var v = trip.progress, first = followProgress < 0;
+    if (v === followProgress) return;
     followProgress = v;
     var pos = positionOn(trip, v);
-    if (pos) map.jumpTo({ center:[pos.lon, pos.lat] });
+    if (pos) map.jumpTo({center:[pos.lon,pos.lat],zoom:first ? Math.max(11,map.getZoom()) : map.getZoom()});
   }
   function tripEnds(st) {
     var trip = st.trips.filter(function (t) { return t.id === followTripId; })[0];
@@ -555,13 +531,18 @@
       layout:{ 'line-cap':'round','line-join':'round' },
       paint:{ 'line-color':'#f2e6c9','line-opacity':0.95,
         'line-width':['interpolate',['linear'],['zoom'],5,2,14,3.6] } });
-    // 列车用地图 API 的 circle 图层按经纬度渲染，与线路 / 底图同帧投影
-    map.addSource('train-pts', { type:'geojson', data:collection([]) });
-    map.addLayer({ id:'train-dots', type:'circle', source:'train-pts',
+    // 沿用 MapLibre 地理图层，让车厢在转弯和缩放时与底图同帧投影。
+    map.addSource('train-pts', {type:'geojson',data:collection([]),tolerance:0});
+    map.addLayer({id:'train-car-edge',type:'line',source:'train-pts',filter:['has','car'],
+      paint:{'line-width':9,'line-color':'#0a1422'}});
+    map.addLayer({id:'train-cars',type:'line',source:'train-pts',filter:['has','car'],
+      paint:{'line-width':5,'line-color':['get','car']}});
+    map.addLayer({ id:'train-dots', type:'circle', source:'train-pts',filter:['!',['has','car']],
       paint:{
-        'circle-radius':['case', ['get', 'sel'], 7, 5],
-        'circle-color':['case', ['has','aiColor'],['get','aiColor'],['get', 'sel'], '#f2e6c9', '#e8a33d'],
-        'circle-stroke-color':'#0a1422', 'circle-stroke-width':2, 'circle-opacity':0.95
+        'circle-radius':['case',['==',['get','docked'],true],10,['get','sel'],7,5],
+        'circle-color':['coalesce',['get','engine'],['get','aiColor'],'#f2e6c9'],
+        'circle-stroke-color':['case',['get','sel'],'#ffffff','#0a1422'],
+        'circle-stroke-width':2, 'circle-opacity':0.95
       } });
     map.addLayer({ id:'national-network', type:'line', source:'national-network',
       layout:{ 'line-cap':'round','line-join':'round' },
@@ -679,6 +660,10 @@
     });
     G.onChange(function (st) {
       territoryDirty = true;
+      if (st && followTripId && followTrain) {
+        var loco = G.fleetById(followTrain);
+        followTripId = loco && loco.tripId;
+      }
       servicePlan = null;
       showDraft(st);
       if (draftPlan) { focusedOrder = st.selectedOrder; return; }

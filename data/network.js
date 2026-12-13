@@ -98,14 +98,14 @@
   var CARGO_IDS = Object.keys(CARGO);
   function rateForTier(tier) { return tier === 1 ? 6 : (tier === 2 ? 4 : 2); }
 
-  // speed 影响可排班次，haul 为该车型允许的最大编组，costKm 为每公里基础牵引成本
+  // kmh 为设计时速（公里/小时），haul 为该车型允许的最大编组，costKm 为每公里基础牵引成本
   var TRAINS = [
-    { id:'diesel',   name:'内燃机车', speed:1.00, haul:4, costKm:1.00, price:0,    color:'#e8a33d', electricOnly:false },
-    { id:'electric', name:'电力机车', speed:1.35, haul:5, costKm:1.15, price:2600, color:'#7fa9d8', electricOnly:false },
-    { id:'emu',      name:'动车组',   speed:1.85, haul:6, costKm:1.45, price:9000, color:'#f2e6c9', electricOnly:true }
+    { id:'diesel',   name:'内燃机车', kmh:80, haul:4, costKm:1.00, price:0,    color:'#e8a33d', electricOnly:false },
+    { id:'electric', name:'电力机车', kmh:108, haul:5, costKm:1.15, price:2600, color:'#7fa9d8', electricOnly:false },
+    { id:'emu',      name:'动车组',   kmh:148, haul:6, costKm:1.45, price:9000, color:'#f2e6c9', electricOnly:true }
   ];
 
-  // 开局基地：东 / 南 / 西 / 北 四座小城，各送一圈周边小站点 + 一项特色 buff 与一项辅助 buff
+  // 开局基地：东 / 南 / 西 / 北 四座小城，单站起步，按基地提供经营加成
   var BASES = [
     {
       id:'east', name:'镇江', title:'东部小城', icon:'▣', lon:119.43, lat:32.20,

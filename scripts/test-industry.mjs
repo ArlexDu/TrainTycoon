@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 globalThis.window = globalThis;
-for (const file of ['data/network','src/rail','src/territory','src/operations','src/industry','src/game']) {
+for (const file of ['data/network','src/rail','src/territory','src/operations','src/industry','src/timetable','src/game']) {
   await import('../'+file+'.js');
 }
 const G = window.Game, N = window.NETWORK;
@@ -14,7 +14,7 @@ function check(result) { assert.ok(result.ok,result.reason); }
 function demo() {
   G.clear();
   const to=N.startIndustryDemo(), st=G.state, I=G.industry;
-  assert.equal(st.month,3);
+  assert.equal(st.day,3);
   assert.equal(st.cash,4448);
   assert.equal(st.freight.length,1);
   assert.equal(I.quantity(to,'steel'),1);
@@ -40,7 +40,7 @@ for (const [base,expected] of Object.entries({north:'mill',east:'furnace',south:
     const next=plan.missing[0].path.path[1];
     assert.ok(G.cityCandidates().some(c=>c.id===next && c.type==='buy'));
     assert.ok(G.buyCity(next));
-    assert.equal(st.month,1);
+    assert.equal(st.day,1);
     assert.equal(G.ownerOf(next),'player');
     plan=I.recommend(yard);
     assert.equal(plan.type,expected);
@@ -104,7 +104,7 @@ for (const [base,expected] of Object.entries({north:'mill',east:'furnace',south:
   const ledger=advance();
   assert.deepEqual(f.stops,[ore,coal,to,south,ore]);
   assert.equal(ledger.sales,920);
-  assert.deepEqual(y.receipts.steel,{month:3,to:south,units:1,amount:920,lineId:'F1'});
+  assert.deepEqual(y.receipts.steel,{day:3,to:south,units:1,amount:920,lineId:'F1'});
   assert.equal(y.sales,0);
   assert.equal(I.yard(south).sales,920);
   assert.equal(ledger.total,321);
@@ -116,7 +116,8 @@ for (const [base,expected] of Object.entries({north:'mill',east:'furnace',south:
   advance();
   assert.equal(y.output.machine,2);
   assert.equal(y.bins.steel,0);
-  assert.equal(I.quantity(to,'electronics'),4);
+  // 日末加工消耗两件，随后为次日补足原产库存。
+  assert.equal(I.quantity(to,'electronics'),G.station(to).stockCap);
   check(I.manage(to,'B1','upgrade'));
   assert.equal(I.rate(to,y.buildings[0]),3);
   check(I.manage(to,'B4','pause'));
@@ -135,13 +136,13 @@ for (const [base,expected] of Object.entries({north:'mill',east:'furnace',south:
   check(I.manage(to,'B3','move',{x:7,y:0}));
   assert.equal(I.rate(to,y.buildings[0]),2);
 }
-// 跨月在途预留与返站释放。只在测试内调低速度，沿用实际铁路路线。
+// 跨日在途预留与返站释放。只在测试内调低速度，沿用实际铁路路线。
 {
   const {st,I,to,y}=demo();
   check(I.manage(to,'B1','pause'));
   check(I.manageLine('F1','outlet'));
-  const tr=G.train(st.train), speed=tr.speed;
-  tr.speed=0.05;
+  const tr=G.train(st.train), speed=tr.kmh;
+  tr.kmh=1.25;
   try {
     advance();
     assert.equal(st.trips.length,1);
@@ -163,7 +164,7 @@ for (const [base,expected] of Object.entries({north:'mill',east:'furnace',south:
     assert.equal(st.freight[0].runs,2);
     check(I.manageLine('F1','remove'));
     assert.ok(G.available(st.fleet[0]));
-  } finally { tr.speed=speed; }
+  } finally { tr.kmh=speed; }
 }
 // 单趟、库存上下限、重复多站装载、仓容、拆除和旋转。
 {

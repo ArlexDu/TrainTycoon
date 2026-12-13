@@ -42,7 +42,7 @@
     function fail(reason) { return {ok:false,reason:reason}; }
     function name(id) { return G.station(id).name; }
     function log(id,msg) {
-      st.industryLog.unshift({id:id,month:st.month,msg:msg});
+      st.industryLog.unshift({id:id,day:st.day,msg:msg});
       if (st.industryLog.length > 100) st.industryLog.pop();
     }
     function empty() { return {bins:{},buildings:[],spent:0,output:{},sales:0,receipts:{},handled:0,unloaded:[],shipped:[]}; }
@@ -226,7 +226,7 @@
       var amount = price*n, msg = '售出'+good(k).name+' ×'+n+'  +'+amount;
       ensure(id).sales += amount;
       // 外销在收货站入账，发货站也可查看最近一笔回款。回执不重复记账。
-      ensure(origin || id).receipts[k] = {month:st.month,to:id,units:n,amount:amount,lineId:lineId};
+      ensure(origin || id).receipts[k] = {day:st.day,to:id,units:n,amount:amount,lineId:lineId};
       st.cash += amount; rules.record('sale',name(id)+' · '+msg,amount,lineId);
       log(id,msg);
     }
@@ -239,7 +239,7 @@
     }
     function validate(config) {
       if (!config || !owned(config.to) || !N.rail) return fail('请选择已开通的我方收货站');
-      if (['loop','once','refill'].indexOf(config.mode)<0) return fail('请选择发车方式');
+      if (['loop','continuous','once','refill'].indexOf(config.mode)<0) return fail('请选择发车方式');
       var loads = config.loads, haul = G.train(st.train).haul;
       if (!Array.isArray(loads) || !loads.length || loads.length > haul) return fail('请添加装货站');
       if (config.mode === 'refill' && (loads.length !== 1 || !positive(config.low) ||
@@ -279,10 +279,11 @@
       var f = {id:'F'+(++lineNo),to:config.to,trainId:t.id,mode:config.mode,low:config.low,target:config.target,
         loads:config.loads.map(function (l) { return {from:l.from,cargo:l.cargo,units:l.units}; }),
         sale:!!config.sale,outlet:config.outlet ? {to:config.outlet.to,cargo:config.outlet.cargo,sale:!!config.outlet.sale} : null,
-        status:'待下月发车',paused:false,runs:0,replenishing:false,km:0,last:0};
+        status:'待发车',paused:false,runs:0,replenishing:false,km:0,last:0};
       t.lineId = f.id;
       if (st.draft.trainId === t.id) st.draft.trainId = null;
       st.freight.push(f);
+      rules.beginDay(); runLines();
       return update(f.to,f.id+' 已排班 · '+v.stops.map(name).join(' → '));
     }
     function manageLine(fid,action) {
@@ -299,6 +300,7 @@
       } else if (action === 'toggle') {
         f.paused = !f.paused; f.blocked = false;
         f.status = f.paused ? '已暂停' : '待发车';
+        if (!f.paused) { rules.beginDay(); runLines(); }
       } else return fail('未知指令');
       return update(f.to,fid+' '+(action === 'remove' ? '已释放列车' : f.status));
     }
@@ -346,26 +348,30 @@
       if (r.intervals.some(function (key) { return G.usedCapacity(key)>=st.capacity; })) return '等待空闲区间';
       var cost = rules.cost(r.km);
       if (cost > st.cash) return '运费不足 · 需要 '+cost;
-      var eta = Math.ceil(r.km/(600*tr.speed));
-      if (st.month+eta-1 > st.monthLimit) return '赛期内无法返站';
-      // 发车时锁定车厢、各站原料与当月装卸额度。跨月列车占用仓容直到卸货。
+      var schedule = N.timetable.schedule(st,tr,s,r,load);
+      var eta = N.timetable.dueDay(schedule.end)-st.day+1;
+      if (st.day+eta-1 > st.dayLimit) return '赛期内无法返站';
+      // 发车时锁定车厢、各站原料与当日装卸额度。跨日列车占用仓容直到卸货。
       Object.keys(handling).forEach(function (id) { ensure(id).handled += handling[id]; });
       load.forEach(function (l) {
         take(l.from,l.cargo,l.units); l.orders = [];
         ensure(l.from).shipped.push({cargo:l.cargo,units:l.units,train:f.trainId});
       });
       rules.launch({industry:true,stops:s,load:load,route:r,intervals:r.intervals,km:Math.round(r.km),
-        etaMonth:eta,cost:cost,revenue:0},G.fleetById(f.trainId),f.id);
-      f.runs++; f.km = Math.round(r.km); f.stops = s;
+        schedule:schedule,etaDays:eta,cost:cost,revenue:0},G.fleetById(f.trainId),f.id);
+      f.runs++; f.lastRunDay = st.day; f.km = Math.round(r.km); f.stops = s;
       log(to,f.id+' 发车 · '+total+' 节 · 往返 '+f.km+' km');
       return '运行中 · '+f.km+' km';
     }
-    function beginMonth() {
+    function beginDay() {
       Object.keys(st.yards).forEach(function (id) {
         var y = yard(id);
         y.handled = 0; y.unloaded = []; y.shipped = [];
       });
+    }
+    function runLines() {
       st.freight.forEach(function (f) {
+        if (f.mode === 'loop' && f.lastRunDay === st.day) return;
         if (!f.paused && G.fleetById(f.trainId).status === 'idle') {
           var before = f.runs;
           f.stocked = false;
@@ -396,9 +402,9 @@
     return {yard:yard,quantity:quantity,capacity:capacity,rate:rate,shortage:shortage,placement:placement,build:build,
       preview:preview,recommend:recommend,localPrice:localPrice,
       manage:manage,sell:sell,validate:validate,createLine:createLine,manageLine:manageLine,worth:worth,
-      beginMonth:beginMonth,unload:unload,returned:returned,produce:produce};
+      beginDay:beginDay,runLines:runLines,unload:unload,returned:returned,produce:produce};
   };
-  // 逐站购买，只有首单交付和第一趟工业班列各结算一月。
+  // 逐站购买，只有首单交付和第一趟工业班列各结算一天。
   N.startIndustryDemo = function () {
     var G = global.Game, ids = {};
     if (!N.rail || G.state) return;

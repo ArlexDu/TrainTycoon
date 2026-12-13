@@ -1,4 +1,4 @@
-/* 订单找货、固定线路与月度账本。派车统一复用 Game 的配载、区间与租费规则。 */
+/* 订单找货、固定线路与每日账本。派车统一复用 Game 的配载、区间与租费规则。 */
 (function (global) {
   'use strict';
   var N = global.NETWORK;
@@ -18,7 +18,7 @@
       return Math.max(0,qty);
     }
 
-    // 以购站费为边权，从当前可购邻站搜索，逐站解锁不消耗月份。
+    // 以购站费为边权，从当前可购邻站搜索，逐站解锁不消耗天数。
     function expansionSources(cargo,city,limit) {
       var queue = [], best = {}, found = [];
       function push(id,path,price) {
@@ -54,8 +54,8 @@
         var e = rules.plan(single,G.station(x.id),true);
         if (!e.route || (current && (e.route.km >= current.route.km || e.profit <= current.profit))) return false;
         x.profit = e.profit; x.km = e.km; x.units = e.units;
-        x.arrival = st.month + e.etaMonth - 1;
-        x.late = x.arrival > d.due || x.arrival > st.monthLimit;
+        x.arrival = st.day + e.etaDays - 1;
+        x.late = x.arrival > d.due || x.arrival > st.dayLimit;
         x.orderId = d.id; x.cargo = d.cargo;
         x.before = current ? current.profit : null;
         return true;
@@ -79,17 +79,25 @@
         units:plan && plan.units,reason:plan && plan.reason};
       if (plan && plan.valid && !plan.lateLoad) {
         hint.kind = idle ? 'ready' : st.fleet.length ? 'busy' : 'train';
-      } else if (plan && plan.profit > 0 && !plan.valid) {
+      } else if (plan && plan.profit > 0 && !plan.valid && !plan.lateLoad) {
         hint.kind = 'blocked';
       } else if (guide && !guide.late && guide.profit > 0) {
         hint.kind = 'expand';
-      } else if ((plan && plan.valid) || (guide && guide.late)) {
+      } else if ((plan && plan.lateLoad) || (guide && guide.late)) {
         hint.kind = 'late';
       } else if (plan) {
         hint.kind = 'loss';
       } else {
         hint.kind = 'missing';
       }
+      // 待命线路的专用车不计入空闲车，需求板仍应给玩家接续入口。
+      st.lines.some(function (line) {
+        if (!line.waiting || line.to !== d.city || line.cargo !== d.cargo) return false;
+        var e = linePlan(line,d.id,true);
+        if (!e.valid) return false;
+        hint.resume = {lineId:line.id,from:line.from,units:e.units,profit:e.profit};
+        return true;
+      });
       return hint;
     }
     // 首单还留有空车厢时，只建议能同时按期交付、且不减少首单装载量的拼单。
@@ -126,6 +134,32 @@
 
     function available(t) { return !!t && t.status === 'idle' && !t.lineId; }
     function failure(msg) { rules.notify(msg,true); return false; }
+    function lineOrders(line) {
+      var from = G.station(line.from), to = G.station(line.to);
+      if (!from || !to) return [];
+      return to.demands.filter(function (d) {
+        return d.cargo === from.produce && d.due >= st.day && outstanding(d)>0;
+      }).sort(function (a,b) { return a.due-b.due; });
+    }
+    function linePlan(line,orderId,preview,trainId) {
+      return rules.plan({trainId:trainId,orderIds:[orderId],stops:line.via || [],roundTrip:true},
+        G.station(line.from),preview);
+    }
+    function bindOrder(line,orderId) {
+      line.orderId = orderId;
+      line.waiting = !orderId; line.paused = !orderId; line.waitStock = false;
+      if (!orderId) { line.status = '待接单 · 保留配车'; return; }
+      st.draft.orderIds = st.draft.orderIds.filter(function (id) { return id !== orderId; });
+      if (!st.draft.orderIds.length) st.draft.stops = [];
+      if (st.selectedOrder === orderId) st.selectedOrder = st.draft.orderIds[0] || null;
+    }
+    function checkOrders() {
+      st.lines.forEach(function (line) {
+        if (line.waiting || G.demandById(line.orderId)) return;
+        bindOrder(line,null);
+        line.status = '订单已结束 · 待接单';
+      });
+    }
     function saveLine(config) {
       if (st.finished || !config || !N.rail) return false;
       var from = G.station(config.from), to = G.station(config.to), ids = config.trainIds || [];
@@ -136,72 +170,69 @@
       if (!ids.length || ids.some(function (id,i) {
         return ids.indexOf(id) !== i || !available(G.fleetById(id));
       })) return failure('请选择未分配的空闲列车');
+      var matches = lineOrders(config);
+      var order = matches.filter(function (d) {
+        return config.orderId ? d.id === config.orderId : st.draft.orderIds.indexOf(d.id) < 0;
+      })[0];
+      if (config.orderId && !order) return failure('该需求已失效或已全部在途');
       var line = {id:'L' + (++lineUid),from:from.id,to:to.id,cargo:from.produce,via:via,trainIds:ids.slice(),
-        paused:false,departures:0,profit:0,last:0,status:'下次推进时检查订单'};
+        departures:0,profit:0,last:0};
       st.lines.push(line);
       ids.forEach(function (id) { G.fleetById(id).lineId = line.id; });
       if (ids.indexOf(st.draft.trainId) >= 0) st.draft.trainId = null;
-      // 从派车草稿创建线路时只交接对应订单，保留其他手动订单及途经站。
-      if (config.orderId) {
-        var order = G.demandById(config.orderId);
-        if (order && order.city === line.to && order.cargo === line.cargo) {
-          st.draft.orderIds = st.draft.orderIds.filter(function (id) { return id !== order.id; });
-          if (!st.draft.orderIds.length) st.draft.stops = [];
-          if (st.selectedOrder === order.id) st.selectedOrder = st.draft.orderIds[0] || null;
-        }
-      }
+      bindOrder(line,order && order.id);
       if (!st.draft.trainId && st.draft.orderIds.length) {
         var idle = st.fleet.filter(available)[0];
         st.draft.trainId = idle ? idle.id : null;
       }
+      runLines();
       rules.emit();
       return line.id;
     }
-    function manageLine(id,action) {
+    function manageLine(id,action,orderId) {
       var line = st.lines.filter(function (l) { return l.id === id; })[0];
       if (st.finished || !line) return false;
       if (action === 'remove') {
         if (st.trips.some(function (t) { return t.lineId === id; })) return failure('请先暂停，等在途列车到站后再解散');
         line.trainIds.forEach(function (tid) { G.fleetById(tid).lineId = null; });
         st.lines.splice(st.lines.indexOf(line),1);
-      } else if (action === 'toggle') {
+      } else if (action === 'assign') {
+        if (!line.waiting || !lineOrders(line).some(function (d) { return d.id === orderId; })) {
+          return failure('请选择线路目的站仍需运送的同种货物');
+        }
+        bindOrder(line,orderId);
+        runLines();
+      } else if (action === 'toggle' && !line.waiting) {
         line.paused = !line.paused;
-        line.status = line.paused ? '暂停发车 · 保留配车' : '下次推进时检查订单';
+        if (line.paused) line.status = '暂停发车 · 保留配车';
+        else runLines();
       } else return false;
       rules.emit();
       return true;
     }
     function runLines() {
+      checkOrders();
       st.lines.forEach(function (line) {
         if (line.paused) return;
-        var from = G.station(line.from), dest = G.station(line.to), sent = 0;
-        var orders = dest.demands.filter(function (d) {
-          return d.cargo === line.cargo && d.due >= st.month && st.draft.orderIds.indexOf(d.id) < 0;
-        }).sort(function (a,b) { return a.due-b.due; });
-        var reason = '列车在途';
+        var from = G.station(line.from), d = G.demandById(line.orderId);
+        var reason = '运行中';
+        line.waitStock = false;
         line.trainIds.forEach(function (id) {
           var t = G.fleetById(id);
-          if (t.status !== 'idle') return;
-          if (!from.stock) { reason = '等待补货'; return; }
-          reason = '等待匹配订单';
-          orders.some(function (d) {
-            if (!outstanding(d)) return false;
-            var e = rules.plan({trainId:id,orderIds:[d.id],stops:line.via},from);
-            if (!e.valid) { reason = e.reason; return false; }
-            if (e.lateLoad) {
-              reason = '无法按期送达'; return false;
-            }
-            rules.launch(e,t,line.id);
-            sent++; line.departures++;
-            return true;
-          });
+          if (t.status !== 'idle' || !outstanding(d)) return;
+          if (!from.stock) { line.waitStock = true; reason = '等待次日补货'; return; }
+          var e = linePlan(line,d.id,false,id);
+          if (!e.valid) { reason = e.reason; return; }
+          rules.launch(e,t,line.id);
+          line.departures++;
         });
-        line.status = sent ? '本期发车 ' + sent + ' 列' : reason;
+        if (line.waitStock && !st.trips.length) st.running = true;
+        line.status = d.id + ' · ' + (outstanding(d) ? reason+' · 待运 '+outstanding(d)+' 节' : '全部在途');
       });
     }
 
     // 发车成本在出发时已经扣现，结算只汇总。买车和站点交易单列现金流。
-    function closeMonth() {
+    function closeDay() {
       var unit = G.trainMaintenance();
       var maintain = st.cities.length * 15 + st.fleet.length * unit;
       record('maintain','站点维护 ×' + st.cities.length,-st.cities.length * 15);
@@ -218,7 +249,7 @@
         line.profit = (line.profit || 0) + line.last;
       });
       st.profit += total;
-      var ledger = {month:st.month,items:journal,gross:(totals.delivery || 0)+(totals.sale || 0),sales:totals.sale || 0,total:total,
+      var ledger = {day:st.day,items:journal,gross:(totals.delivery || 0)+(totals.sale || 0),sales:totals.sale || 0,total:total,
         maintain:maintain,dispatch:Math.abs(totals.dispatch || 0),rent:Math.abs((totals.toll || 0)+(totals.share || 0)),
         capital:totals.capital || 0,opening:opening,closing:st.cash,change:st.cash-opening};
       journal = []; opening = st.cash;
@@ -226,6 +257,6 @@
     }
     return {refreshOrders:refreshOrders,outstanding:outstanding,available:available,saveLine:saveLine,manageLine:manageLine,
       expansionSource:function (cargo,city) { return expansionSources(cargo,city,1)[0] || null; },
-      runLines:runLines,items:function () { return journal; },record:record,invest:invest,closeMonth:closeMonth};
+      runLines:runLines,checkOrders:checkOrders,lineOrders:lineOrders,linePlan:linePlan,items:function () { return journal; },record:record,invest:invest,closeDay:closeDay};
   };
 })(window);

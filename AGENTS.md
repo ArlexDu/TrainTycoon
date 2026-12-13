@@ -2,10 +2,10 @@
 
 ## 项目是什么
 
-`火车大亨 / TRAIN TYCOON`：基于全国真实铁路 GTFS 快照的浏览器端铁路货运经营原型。需求板接单 → 分配车厢发车 → 交付赚钱 → 逐站解锁扩张 → 升级列车与设施，时间刻度为「月」。
+`火车大亨 / TRAIN TYCOON`：基于全国真实铁路 GTFS 快照的浏览器端铁路货运经营原型。需求板接单 → 分配车厢发车 → 交付赚钱 → 逐站解锁扩张 → 升级列车与设施，按天结算，列车按游戏分钟连续运行。
 
 无构建工具、无 npm 依赖；ES5 风格 IIFE + `window` 全局单例。入口 `index.html`，`node serve.mjs` 起静态服务（端口 5199）。
-加载顺序：`NETWORK` → `Game`（`src/game.js`）→ `GameMap`（`src/map.js`）→ `UI`（`src/ui.js`）→ `Tutorial`（`src/tutorial.js`）。`Game.onChange/emit` 是唯一观察者机制，`UI.renderAll` 全量 `innerHTML` 重绘，交互用 `closest('[data-*]')` 事件委托。
+加载顺序：`NETWORK`（含 `rail`、`territory`、`operations`、`industry`、`timetable`）→ `Game`（`src/game.js`）→ `GameMap`（`src/map.js`）→ `UI`（`src/ui.js`）→ `Tutorial`（`src/tutorial.js`）。`Game.onChange/emit` 是唯一观察者机制，`UI.renderAll` 全量 `innerHTML` 重绘，交互用 `closest('[data-*]')` 事件委托。
 
 ## 美术资源位置（重点）
 
@@ -71,7 +71,7 @@
 | 交互链路（教程、两组 tab、买城买车、发车、跟随、空格/Esc、hover 浮层） | `click` / `hover` / `fill_form` / `press_key` / `wait_for`，配 `take_snapshot` |
 | 帧级问题（站名/overlay 粘滞、列车动画、缩放跟随） | `performance_start_trace` / `performance_stop_trace` / `performance_analyze_insight`、`emulate.cpuThrottlingRate`、`screencast_start` |
 | 外部依赖不稳 | `mock_network` 固定 OpenFreeMap 瓦片/glyph 或 IP 定位结果，验证后 `remove_network_mock` |
-| 长跑 30 月 / 定时器堆积 / 内存 | `take_heapsnapshot` 系列（需 `--memoryDebugging=true`） |
+| 长跑 30 天 / 定时器堆积 / 内存 | `take_heapsnapshot` 系列（需 `--memoryDebugging=true`） |
 | 目视与交付截图 | `take_screenshot`（结构断言优先 `take_snapshot`） |
 
 - Node 冒烟与 `read_lints` 仍是第一道检查，MCP 负责**真实 Chrome** 里的浏览器侧验证，不替代前者。

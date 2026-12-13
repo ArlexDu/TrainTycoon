@@ -105,7 +105,7 @@
   function lesson(step,title,body,button,target,run) {
     return {step:step,title:title,body:body,button:button,target:target,run:run};
   }
-  // 首单结算后继续本局。此后推进月份、返回地图或接新订单都不会回退到首单教学。
+  // 首单结算后继续本局。此后推进时间、返回地图或接新订单都不会回退到首单教学。
   function factoryLesson(st) {
     var t = industry;
     if (st.cities.indexOf(t.id) < 0) t.id = st.cities[0];
@@ -114,8 +114,8 @@
         var receipts = st.yards[id].receipts;
         return Object.keys(receipts).some(function (k) {
           var r = receipts[k];
-          if (r.month <= t.delivery.month) return false;
-          t.sale = {product:N.products[k].name,amount:r.amount,units:r.units,month:r.month};
+          if (r.day <= t.delivery.day) return false;
+          t.sale = {product:N.products[k].name,amount:r.amount,units:r.units,day:r.day};
           return true;
         });
       });
@@ -128,7 +128,7 @@
       var plan = G.industry.recommend(t.id), c = N.facilities[plan.type];
       var inputs = plan.inputs.map(function (a) { return N.cargo[a.cargo].name; }).join('和');
       return lesson(5,'首单交付，收入 ' + amount(t.delivery.gross-t.delivery.sales),
-        '当月净利 ' + amount(t.delivery.total) + '。接着在' + name(t.id) + '把' + inputs + '加工成' +
+        '当日净利 ' + amount(t.delivery.total) + '。接着在' + name(t.id) + '把' + inputs + '加工成' +
         N.products[c.output].name + '，本站每件可卖 ' + amount(plan.local) + '。',
         '下一步 · 进入体素货场','#open-yard',enter);
     }
@@ -137,7 +137,7 @@
     var step = selling ? 8 : plants.length ? 7 : G.industry.recommend(t.id).missing.length ? 5 : 6;
     return lesson(step,'继续' + name(t.id) + '的工厂教学',selling ?
       '已有成品入库。到货场出售一件，就能看到第一笔加工收入。' :
-      '跟着货场的提示备料、建厂。每月原料到齐后自动生产，卖出成品即可完成教学。',
+      '跟着货场的提示备料、建厂。每日原料到齐后自动生产，卖出成品即可完成教学。',
       '继续工厂教学','#open-yard',enter);
   }
   function visitYard(id) {
@@ -155,27 +155,32 @@
     }
     if (industry) return factoryLesson(st);
     var e = G.estimate();
-    if (e.valid) {
+    if (st.todayGross && !st.trips.length) {
+      return lesson(4,'卸货完成，已收款 '+amount(st.todayGross),
+        '报酬已到账。现在结算今天的运费与维护，接着在基地建厂。','结算今天','#advance',G.advance);
+    }
+    if (e.valid || e.lateLoad) {
       var late = e.lateLoad;
       if (late) return lesson(2,'这趟赶不上交期',name(late.city) + '的' + N.cargo[late.cargo].name +
         '无法按期送达。可以先移出这单，再选其他需求。','移出这单','#draft-orders',
         function () { G.removeOrder(late.orders[0]); });
       var notice = '装载 ' + e.units + '/' + e.cars + ' 节，' + e.km + ' km，单趟预计 +' + amount(e.profit) + '。';
       if (st.extraLoad) notice += '可再装 ' + st.extraLoad.units + ' 节，拼单后预计 +' + amount(st.extraLoad.profit) + '。';
-      return lesson(3,e.stops.map(name).join(' → '),notice + '月末另扣维护费。','确认发车','#launch-btn',G.dispatch);
+      return lesson(3,e.stops.map(name).join(' → '),notice + '日末另扣维护费。','确认发车','#launch-btn',G.dispatch);
     }
     if (st.trips.length && (!st.draft.orderIds.length || !st.fleet.some(G.available))) {
       var t = st.trips[0];
-      return lesson(4,'列车正开往' + name(t.stops[t.stops.length-1]),
-        '点下方在途列车可以跟车。推进月份才会结算运费，货物到站后收到报酬。',
-        '推进一月结算','#advance',G.advance);
+      return lesson(4,st.running ? '运往'+name(t.load[0].city)+' · '+t.schedule.kmh+' km/h' : '列车已暂停',
+        '点下方列车跟车。装卸时停在站台，卸完自动收款。可用倍速观看，或快进至明天。',
+        st.running ? '快进至明天' : '继续运行',st.running ? '#advance' : '#auto',
+        st.running ? G.advance : function () { G.setRunning(true); });
     }
     if (!st.draft.orderIds.length && st.lines.length && !st.fleet.some(G.available)) {
       var paused = st.lines.every(function (l) { return l.paused; });
-      if (paused) return lesson(3,'固定线路已暂停','恢复发车后，每月按订单自动装货。暂停期间仍需支付列车维护费。',
+      if (paused) return lesson(3,'固定线路已暂停','完单后选择同站同货种的新单继续往返。暂停期间仍需支付列车维护费。',
         '查看固定线路','#service-shortcut',function () { el('service-shortcut').click(); });
-      return lesson(4,'已交给固定线路','推进一月，列车会自动匹配订单。没发车时，在固定线路里看原因。',
-        '推进一月结算','#advance',G.advance);
+      return lesson(4,'已交给固定线路','列车按指定需求往返。没发车时，在固定线路里看原因。',
+        '推进一天结算','#advance',G.advance);
     }
     var order = G.demandById(st.selectedOrder) || G.demandById(st.draft.orderIds[0]);
     var first = st.orderHints.D1;
@@ -183,7 +188,7 @@
       order = G.demandById('D1');
     }
     if (!order) {
-      // 首单失效或已送完时仍可从本月能运的订单继续。
+      // 首单失效或已送完时仍可从今日能运的订单继续。
       var choices = G.allDemands().filter(function (d) { return G.stationAvailable(d.city); });
       ['ready','train','expand','busy'].some(function (kind) {
         order = choices.filter(function (d) {
@@ -194,8 +199,8 @@
       });
     }
     if (!order || !st.orderHints[order.id]) {
-      return lesson(2,'等待可接的订单','每月会补货并刷新需求。优先选择标有「可发车」的订单。',
-        '推进一月','#advance',G.advance);
+      return lesson(2,'等待可接的订单','每日会补货并刷新需求。优先选择标有「可发车」的订单。',
+        '推进一天','#advance',G.advance);
     }
     var h = st.orderHints[order.id], g = h.guide;
     var cargo = N.cargo[order.cargo].name, destination = name(order.city);
@@ -218,7 +223,7 @@
       if (f && st.cash >= f.price) {
         var tr = G.train(st.train);
         return lesson(1,name(h.source) + '已有' + cargo,
-          '买一列' + tr.name + '就够了。每趟最多装 ' + tr.haul + ' 节，每月维护费 ' + amount(G.trainMaintenance()) + '。',
+          '买一列' + tr.name + '就够了。每趟最多装 ' + tr.haul + ' 节，每日维护费 ' + amount(G.trainMaintenance()) + '。',
           '购入' + tr.name + ' · ' + amount(f.price),'#buy-fleet-panel [data-locomotive]:not(:disabled), #buy-fleet-panel [data-facility="locomotive"]',
           function () { G.buyFacility('locomotive'); });
       }
@@ -241,7 +246,7 @@
     if (h.kind === 'busy' || h.kind === 'moving') {
       return lesson(4,h.kind === 'moving' ? '货物已在途' : '暂无空闲列车',
         '等列车到站后再接单。固定线路占用的列车需要先解散线路才能手动派车。',
-        '推进一月','#advance',G.advance);
+        '推进一天','#advance',G.advance);
     }
     if (inDraft) {
       return lesson(2,'这单可以先放一放',h.kind === 'late' ? '按当前路线赶不上交期，先选其他订单。' :
@@ -321,7 +326,7 @@
     el('tut-extra').onclick = function () {
       if (!active) return;
       if (industry) {
-        el('tut-title').textContent = '关注对手的下月目标';
+        el('tut-title').textContent = '关注对手的次日目标';
         el('tut-body').textContent = '点目标站可定位并抢先购站。途经对手站要交过路费，送到对手站还要分成。';
         el('tut-extra').classList.add('hidden');
         if (el('rival-list').classList.contains('hidden')) el('rivals-toggle').click();

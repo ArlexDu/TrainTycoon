@@ -162,11 +162,20 @@ input[type=range]{width:100%;margin:0 0 12px;accent-color:var(--accent);height:1
 .tr .state .cargo-sum{color:var(--dim);font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tr .bar{flex:1;height:10px;background:var(--bg);border:1px solid var(--line);position:relative}
 .tr .fill{position:absolute;left:0;top:0;bottom:0;background:repeating-linear-gradient(90deg,var(--accent2) 0 4px,#1d3a48 4px 6px)}
+.tr .op{position:absolute;top:-6px;height:4px;background:var(--dim);min-width:2px;border-right:1px solid var(--bg)}
+.tr .op.loading{background:var(--accent)}
+.tr .op.unloading{background:var(--accent2)}
 .tr .tick{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--accent)}
 .tr .val{width:52px;text-align:right;color:var(--accent2);flex:none}
 .controls{display:flex;align-items:center;gap:8px;margin-top:7px}
 .controls .primary{width:150px;padding:5px;font-size:11px;box-shadow:none}
-#clock{margin-left:auto}
+#clock{margin-left:auto;color:var(--accent2);font-weight:bold;font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
+#speed{min-width:46px}
+#auto{min-width:84px}
+.tr .lbl>div{color:var(--accent2);font-size:10px}
+.tr .state{width:190px}
+.tr .state .cargo-sum{font-size:10px}
+@media(max-width:1100px){.controls{gap:4px}.controls #advance{width:100px}#clock{font-size:11px}}
 
 /* 开局基地选择 */
 .overlay{position:fixed;inset:0;background:rgba(6,11,20,.92);z-index:50;display:flex;align-items:center;justify-content:center}
@@ -413,7 +422,7 @@ body{font-family:"Microsoft YaHei","PingFang SC",sans-serif}
 .ranking-actions .primary{width:auto;padding:7px 20px}
 @media(max-width:1050px){.brand-en,.brand .ver{display:none}#contest-score b{margin-right:7px}}
 
-/* 建站建议、固定线路和月度经营账 */
+/* 建站建议、固定线路和每日经营账 */
 .start-box{max-height:94vh;overflow-y:auto}
 .competition-choice,.guide-top,.line-buttons{display:flex;gap:8px;align-items:center}
 .competition-choice{margin:0 0 15px;font-size:12px;flex-wrap:wrap}

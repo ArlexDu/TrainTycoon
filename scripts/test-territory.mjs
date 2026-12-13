@@ -8,6 +8,7 @@ await import('../src/rail.js');
 await import('../src/territory.js');
 await import('../src/operations.js');
 await import('../src/industry.js');
+await import('../src/timetable.js');
 await import('../src/game.js');
 const N = window.NETWORK, G = window.Game;
 const read = name => JSON.parse(readFileSync(new URL('../data/national/' + name, import.meta.url)));
@@ -45,31 +46,31 @@ function simulate(base) {
           bids++;
           assert.equal(G.ownerOf(p.targetId),p.owner);
           assert.equal(G.takeoverPrice(p.targetId,a.id),p.price);
-          assert.notEqual(st.month,1);
+          assert.notEqual(st.day,1);
         }
       }
     }
     G.advance();
-    assert.ok(st.month <= 61);
-    assert.equal(st.ledger.month,st.month - 1);
+    assert.ok(st.day <= 61);
+    assert.equal(st.ledger.day,st.day - 1);
     assert.equal(st.trips.length,0);
     assert.deepEqual([...st.discovered].sort(), all.flatMap(a => a.cities).sort());
     for (const a of st.ai) {
       assert.ok(a.cash >= 0 && a.gained <= 2 && a.lastSpend <= a.lastBudget);
-      assert.equal(a.rentMonth,0);
-      if (!contact && a.cities.some(id => km(id,st.home) <= 300)) contact = st.month - 1;
+      assert.equal(a.rentDay,0);
+      if (!contact && a.cities.some(id => km(id,st.home) <= 300)) contact = st.day - 1;
     }
     history.push(JSON.stringify([st.ai,st.owner,st.events[0]]));
   }
   assert.ok(contact && contact <= 40 && bids > 0);
-  assert.equal(st.finished.month,st.ledger.month);
-  assert.ok(st.finished.month === 60 || G.ranking().some(a => a.hubs >= st.hubGoal));
+  assert.equal(st.finished.day,st.ledger.day);
+  assert.ok(st.finished.day === 60 || G.ranking().some(a => a.hubs >= st.hubGoal));
   assert.deepEqual(G.ranking(),st.finished.ranking);
   assert.ok(G.ranking().every((a,i,r) => !i || r[i-1].worth >= a.worth));
   const frozen = JSON.stringify(st);
   G.advance(); G.buyFacility('locomotive'); G.dispatch();
   assert.equal(JSON.stringify(st),frozen);
-  console.log(base,'首次接近玩家',contact,'月 · 买断预告',bids,'次 · 结算',st.finished.month,'月');
+  console.log(base,'首次接近玩家',contact,'日 · 买断预告',bids,'次 · 结算',st.finished.day,'日');
   return history;
 }
 const history = simulate('east');
@@ -111,14 +112,14 @@ function fees(st,type) {
   assert.equal(G.ownerOf(target),'player');
 }
 {
-  const st = start(s => bidder(s,xi)), a = bidder(st,xi), month = st.month;
+  const st = start(s => bidder(s,xi)), a = bidder(st,xi), day = st.day;
   const plan = [a.intent,a.second].find(p => p && p.targetId === xi);
   assert.equal(plan.type,'takeover');
   const before = st.cash;
   G.advance();
   assert.equal(st.cash,before + plan.price - st.ledger.maintain);
   assert.equal(G.ownerOf(xi),a.id);
-  assert.equal(a.takeoverCooldown,month+2);
+  assert.equal(a.takeoverCooldown,day+2);
   assert.ok(![a.intent,a.second].some(p => p && p.owner === 'player'));
   assert.equal(G.takeover(xi),false);
   const cash = a.cash, price = G.takeoverPrice(xi);
@@ -144,12 +145,12 @@ function fees(st,type) {
   assert.equal(G.ownerOf(nan),'player');
   G.advance();
   assert.equal(fees(st,'toll'),120);
-  assert.equal(a.rentMonth,120);
+  assert.equal(a.rentDay,120);
   assert.equal(G.cityCandidates(a.id).find(c => c.id === nan).cooldown,2);
 }
 {
-  const st = start(), month = st.month;
-  // 跨月途经对手站。过站后买断，不能抹去已经产生、尚未交付结清的过路费。
+  const st = start(), day = st.day;
+  // 跨日途经对手站。过站后买断，不能抹去已经产生、尚未交付结清的过路费。
   G.buyFacility('locomotive');
   G.station(st.home).demands.push({id:'via',city:st.home,cargo:'grain',qty:1,reward:50000,due:60});
   G.acceptOrder('via');
@@ -160,11 +161,11 @@ function fees(st,type) {
   G.dispatch(); G.advance();
   const trip = st.trips[0];
   assert.equal(fees(st,'toll'),0);
-  assert.deepEqual(trip.tollLog.map(f => [f.city,f.owner,f.amount,f.month]),[[nan,owner,120,month]]);
+  assert.deepEqual(trip.tollLog.map(f => [f.city,f.owner,f.amount,f.day]),[[nan,owner,120,day]]);
   const before = JSON.stringify(trip);
   assert.ok(G.takeover(nan));
   assert.equal(JSON.stringify(trip),before);
-  for (let i=1; i<e.etaMonth; i++) G.advance();
+  for (let i=1; i<e.etaDays; i++) G.advance();
   assert.equal(st.trips.length,0);
   assert.equal(st.ledger.items.find(i => i.city === nan && i.type === 'toll').owner,owner);
   assert.equal(st.ledger.gross,50000);
@@ -188,20 +189,20 @@ function fees(st,type) {
   G.advance();
   assert.equal(fees(st,'share'),750);
   assert.equal(fees(st,'toll'),375);
-  assert.equal(a.rentMonth,1125);
+  assert.equal(a.rentDay,1125);
   const sales = bids.reduce((sum,p) => sum + (G.ownerOf(p.targetId) === a.id ? 0 : p.price),0);
-  assert.equal(a.cash,cash+a.rentMonth+a.income-a.lastSpend+sales);
+  assert.equal(a.cash,cash+a.rentDay+a.income-a.lastSpend+sales);
   G.advance();
-  assert.equal(a.rentMonth,0);
+  assert.equal(a.rentDay,0);
 }
 {
   const st = start(), a = G.actor(G.ownerOf(nan)), cap = 2000+200*a.cities.length;
   const e = load('cap',nan,G.station(st.home).produce,100000);
-  st.monthLimit = st.month;
+  st.dayLimit = st.day;
   G.advance();
   assert.ok(st.finished);
   assert.equal(fees(st,'toll') + fees(st,'share'),e.toll + e.share);
-  assert.equal(a.rentMonth,cap);
+  assert.equal(a.rentDay,cap);
   assert.equal(st.finished.ranking.find(r => r.id === 'player').cash,st.cash);
 }
 G.clear();

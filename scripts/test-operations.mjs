@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 globalThis.window = globalThis;
-for (const file of ['data/network','src/rail','src/territory','src/operations','src/industry','src/game']) {
+for (const file of ['data/network','src/rail','src/territory','src/operations','src/industry','src/timetable','src/game']) {
   await import('../' + file + '.js');
 }
 const G = window.Game, N = window.NETWORK;
@@ -15,7 +15,7 @@ function advance() {
   const st = G.state;
   G.advance();
   const l = st.ledger;
-  assert.equal(st.ledgers.length,l.month);
+  assert.equal(st.ledgers.length,l.day);
   assert.equal(st.ledgers.at(-1),l);
   assert.equal(l.closing,st.cash);
   assert.equal(l.opening+l.change,l.closing);
@@ -32,7 +32,7 @@ function start(mode='standard') {
   assert.equal(G.buyCity(id('榆树屯')),false);
   assert.ok(G.buyCity(south));
   assert.equal(G.ownerOf(south),'player');
-  assert.equal(st.month,1);
+  assert.equal(st.day,1);
   assert.equal(st.citySpent,c.price);
   assert.equal(G.netWorth(),before-c.price*0.2);
   assert.equal(G.station(south).demands[0].cargo,c.demand.cargo);
@@ -58,7 +58,7 @@ function start(mode='standard') {
   assert.equal(G.station(south).demands.length,0);
   assert.ok(!G.cityCandidates().some(c=>c.fromId===south));
 }
-// 同月买车并连开两站，开通后立即可装货。首单只需推进一次结算。
+// 同日买车并连开两站，开通后立即可装货。首单只需推进一次结算。
 {
   G.init('north');
   const st = G.state;
@@ -76,7 +76,7 @@ function start(mode='standard') {
   assert.deepEqual(st.draft.orderIds,[]);
   G.acceptOrder('D1');
   assert.ok(G.estimate().valid);
-  assert.equal(st.month,1);
+  assert.equal(st.day,1);
   const h = st.orderHints;
   assert.equal(h.D1.kind,'ready');
   assert.equal(h.D1.source,south);
@@ -94,7 +94,7 @@ function start(mode='standard') {
   const first = advance();
   assert.equal(first.total,113);
   assert.equal(first.capital,-2300);
-  assert.equal(first.month,1);
+  assert.equal(first.day,1);
   assert.equal(first.gross,544);
   assert.equal(st.orderHints.D1,undefined);
 }
@@ -145,8 +145,8 @@ function start(mode='standard') {
   assert.equal(g.km,30);
   assert.equal(g.price,800);
   assert.ok(g.before < 0 && g.profit > 0 && !g.late);
-  assert.equal(g.arrival,st.month);
-  const month = st.month;
+  assert.equal(g.arrival,st.day);
+  const day = st.day;
   let paid = 0;
   for (const next of g.path.slice(1)) {
     assert.equal(st.suggestion.path[1],next);
@@ -154,7 +154,7 @@ function start(mode='standard') {
     assert.equal(st.suggestion.price,g.price-paid);
     assert.ok(G.buyCity(next));
     paid += price;
-    assert.equal(st.month,month);
+    assert.equal(st.day,day);
     assert.equal(G.ownerOf(next),'player');
   }
   assert.equal(paid,g.price);
@@ -166,7 +166,7 @@ function start(mode='standard') {
   G.dispatch();
   const delivered = advance();
   assert.equal(delivered.gross,e.revenue);
-  assert.equal(delivered.month,g.arrival);
+  assert.equal(delivered.day,g.arrival);
   assert.equal(delivered.capital,-g.price);
 }
 {
@@ -182,14 +182,18 @@ function start(mode='standard') {
   assert.ok(!G.available(st.fleet[0]));
   let l = advance();
   assert.equal(l.total,128);
-  assert.deepEqual(l.completed.map(x=>[x.lineId,x.trainId,x.stops]),[[key,'T1',[south,north]]]);
+  assert.deepEqual(l.completed.map(x=>[x.lineId,x.trainId,x.stops]),[[key,'T1',[south,north,south]]]);
   assert.equal(st.lines[0].last,158);
   assert.equal(st.lines[0].departures,1);
-  G.manageLine(key,'toggle');
+  assert.ok(st.lines[0].paused && st.lines[0].waiting);
+  assert.equal(G.manageLine(key,'toggle'),false);
   l = advance();
   assert.equal(l.dispatch,0);
   assert.equal(st.lines[0].last,-360);
-  G.manageLine(key,'toggle');
+  const next = G.lineOrders(st.lines[0])[0];
+  assert.ok(next);
+  assert.equal(G.manageLine(key,'assign','D1'),false);
+  assert.ok(G.manageLine(key,'assign',next.id));
   advance();
   assert.ok(st.lines[0].departures > 1);
   assert.ok(G.manageLine(key,'remove'));
@@ -198,12 +202,13 @@ function start(mode='standard') {
 {
   const st = start();
   const d = G.demandById('D1');
-  d.due = st.month;
+  d.due = st.day;
   d.qty = 5; d.reward = 1000;
   G.saveLine({from:south,to:north,trainIds:['T1']});
-  assert.equal(advance().gross,800);
+  assert.equal(advance().gross,1000);
+  assert.equal(st.lines[0].departures,2);
   assert.equal(G.demandById('D1'),null);
-  assert.ok(G.allDemands().every(x=>x.due >= st.month));
+  assert.ok(G.allDemands().every(x=>x.due >= st.day));
 }
 {
   const st = start();
@@ -217,20 +222,21 @@ function start(mode='standard') {
   assert.equal(st.lines[0].departures,2);
   assert.equal(G.demandById(d.id),null);
   G.station(north).demands = [{id:'loss',city:north,qty:3,cargo:'electronics',reward:1,due:60}];
+  assert.ok(G.manageLine(st.lines[0].id,'assign','loss'));
   assert.equal(advance().dispatch,0);
   assert.match(st.lines[0].status,/亏损/);
   G.station(north).demands = [];
   assert.equal(advance().dispatch,0);
-  assert.match(st.lines[0].status,/等待匹配/);
+  assert.match(st.lines[0].status,/待接单/);
 }
 {
   const st = start();
   const d = G.demandById('D1');
   d.qty = 4; d.reward = 20000; d.due = 60;
-  const key = G.saveLine({from:south,to:north,trainIds:['T1'],via:[id('长春')]});
+  const key = G.saveLine({from:south,to:north,trainIds:['T1'],via:[id('北京南')]});
   const l = advance();
   assert.ok(l.dispatch && !l.gross);
-  assert.deepEqual(st.trips[0].stops,[south,id('长春'),north]);
+  assert.deepEqual(st.trips[0].stops,[south,id('北京南'),north,id('北京南'),south]);
   assert.equal(G.outstanding(d),0);
   assert.equal(G.manageLine(key,'remove'),false);
   assert.ok(G.manageLine(key,'toggle'));
@@ -249,11 +255,12 @@ function play(mode) {
   let contact = 0;
   while (!st.finished) {
     advance();
-    if (!contact && G.cityCandidates().some(c=>c.owner)) contact = st.month-1;
+    if (!contact && G.cityCandidates().some(c=>c.owner)) contact = st.day-1;
   }
-  assert.ok(st.lines[0].departures > 1);
+  assert.equal(st.lines[0].departures,1);
+  assert.ok(st.lines[0].waiting);
   assert.ok(contact);
-  assert.equal(st.finished.month,60);
+  assert.equal(st.finished.day,60);
   return contact;
 }
 const results = ['standard','close','intense'].map(play);
@@ -264,4 +271,4 @@ assert.equal(G.state.difficulty,'intense');
 assert.equal(G.state.lines.length,0);
 assert.equal(G.state.ledgers.length,0);
 assert.deepEqual(G.state.building,{});
-console.log('即时购站、找货源、净利与现金、自动配车、跨月在途、暂停解散、难度与终局通过');
+console.log('即时购站、找货源、净利与现金、自动配车、跨日在途、暂停解散、难度与终局通过');

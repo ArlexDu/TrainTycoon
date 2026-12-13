@@ -2,7 +2,7 @@
 (function (global) {
   'use strict';
 
-  var N = global.NETWORK;
+  var N = global.NETWORK, TT = N.timetable;
   var listeners = [];
   var state = null, contest = null, ops = null, industry = null, aiDemandUid = 0;
   var uid = 0, demandUid = 0;
@@ -178,7 +178,7 @@
     var tr = train(state.train);
     var id = 'T' + (++uid);
     state.fleet.push({ id:id, name:tr.name + ' ' + (state.fleet.length + 1),
-      status:'idle', tripId:null, progress:0, phase:0 });
+      status:'idle', tripId:null, progress:0, phase:'idle' });
     return id;
   }
   function locomotivePrice() { return 1600 + state.fleet.length * 600; }
@@ -202,10 +202,10 @@
       : pick(cargoIds, 'starter:' + home.id);
     if (!cargo) return;
     var qty = 2 + hash('starterQty:' + home.id) % 2;
-    home.demands.push({ id:'D' + (++demandUid), cargo:cargo, qty:qty, due:state.month + 5,
+    home.demands.push({ id:'D' + (++demandUid), cargo:cargo, qty:qty, due:state.day + 5,
       reward:Math.round(qty * N.cargo[cargo].price * 8), city:home.id });
   }
-  // 确定性需求：按 month + 站点 id 哈希派生，不用 Math.random
+  // 确定性需求：按 day + 站点 id 哈希派生，不用 Math.random
   function generateDemands(initial, company) {
     var cities = (company || state).cities;
     if (!cities.length) return;
@@ -221,7 +221,7 @@
       if (s.produce && s.stock > 0) stocked[s.produce] = 1;
     });
     for (var k = 0; k < count; k++) {
-      var seed = state.month + ':' + k + ':' + cities.length + ':' + cities.join(',');
+      var seed = state.day + ':' + k + ':' + cities.length + ':' + cities.join(',');
       var cid = pick(cities, 'city:' + seed);
       var st = station(cid);
       if (!st || st.demands.length >= 2) continue;
@@ -233,7 +233,7 @@
       var cargo = pick(local.length ? local : choices, 'cargo:' + seed + cid);
       var qty = 2 + hash('qty:' + seed + cid) % 6;
       var lead = 3 + hash('due:' + seed + cid) % 4;
-      var due = state.month + lead;
+      var due = state.day + lead;
       var km = 120 + hash('km:' + seed + cid) % 480;
       var decay = 1 - Math.min(0.25, km / 8000);
       var bonus = !company && state.base.buff.cargo && state.base.buff.cargo[cargo] || 1;
@@ -314,23 +314,21 @@
     return best;
   }
   // 以 A* 的实际经过站及里程预估。一次停靠的过路费与所有卸货共用一次计数。
-  function estimateRent(out, tr) {
-    var route = out.route, counts = {}, payees = {}, visits = [];
-    var pending = {}, dpm = 600 * tr.speed;
-    // 在途列车会先结算。发车站当场计次，不能提前算入本月尚未到站的车次。
+  function estimateRent(out) {
+    var route = out.route, counts = {}, payees = {}, visits = [], booked = {};
+    // 同站同日按实际经过时刻排序，已发车的列车在同一时刻优先。
     state.trips.forEach(function (t) {
-      var r = t.route;
-      for (var j = t.nextVisit; j < r.passed.length; j++) {
-        var when = Math.max(1, Math.ceil((r.passedKm[j] - t.progress * r.km) / dpm));
-        var k = when + '|' + r.passed[j];
-        pending[k] = (pending[k] || 0) + 1;
+      for (var j=t.nextVisit; j<t.route.passed.length && t.schedule.visits[j]<=out.schedule.end+TT.EPS; j++) {
+        var at = t.schedule.visits[j], key = TT.dueDay(at)+'|'+t.route.passed[j];
+        (booked[key] || (booked[key] = [])).push(at);
       }
     });
     route.passed.forEach(function (id,i) {
-      var month = Math.max(1, Math.ceil(route.passedKm[i] / dpm));
-      var key = month + '|' + id;
-      if (counts[key] === undefined) counts[key] = month === 1 ? contest.uses()[id] || 0 : 0;
-      visits[i] = ++counts[key] + (route.passedKm[i] > 0 ? pending[key] || 0 : 0);
+      var at = out.schedule.visits[i], day = i ? TT.dueDay(at) : state.day;
+      var key = day + '|' + id, pending = 0;
+      if (counts[key] === undefined) counts[key] = day === state.day ? contest.uses()[id] || 0 : 0;
+      if (booked[key]) booked[key].forEach(function (when) { if (when<=at+TT.EPS) pending++; });
+      visits[i] = ++counts[key] + pending;
       var rate = rentFor(id,0,visits[i]);
       if (!rate.toll) return;
       out.toll += rate.toll;
@@ -347,7 +345,7 @@
   function buildPlan(draft, source, preview) {
     var tr = train(state.train), out = {
       load:[], stops:[], km:0, cars:tr.haul, units:0, intervals:[],
-      revenue:0, cost:0, profit:0, duration:0, etaMonth:0, toll:0, share:0, payees:{},
+      revenue:0, cost:0, profit:0, duration:0, etaDays:0, toll:0, share:0, payees:{},
       capOk:true, valid:false, reason:''
     };
     if (state.finished) { out.reason = '本局已结算'; return out; }
@@ -359,7 +357,7 @@
       out.reason = '需要一列空闲列车'; return out;
     }
     if (!N.rail) { out.reason = '铁路网尚未就绪，暂时无法发车'; return out; }
-    // 背包分配：先给每条订单 1 节保证多货种混装，再把剩余车厢按截止月顺序补齐
+    // 背包分配：先给每条订单 1 节保证多货种混装，再把剩余车厢按截止日顺序补齐
     var remaining = tr.haul, loads = [], stockLeft = {}, unreachable = null;
     orders.forEach(function (d) {
       if (remaining <= 0) return;
@@ -413,6 +411,12 @@
       });
       append(drops.splice(best, 1)[0]);
     }
+    loads.forEach(function (l) {
+      l.pickup = stops.indexOf(l.from);
+      l.dropIndex = stops.lastIndexOf(l.city);
+    });
+    // 先固定去程装卸下标，再把原途经站逆序接回货源。
+    if (draft.roundTrip) stops = stops.concat(stops.slice(0,-1).reverse());
     for (var j = 1; j < stops.length; j++) {
       if (!N.rail.connected(stops[j - 1], stops[j])) {
         out.reason = station(stops[j - 1]).name + ' → ' + station(stops[j]).name + ' 无可用铁路路径';
@@ -420,28 +424,28 @@
       }
     }
     var route = N.rail.route(stops);
-    if (!route) { out.reason = '线网不连通，无法发车'; return out; }
+    if (!route || !route.km) { out.reason = '线网不连通，无法发车'; return out; }
     var km = route.km;
-    loads.forEach(function (l) { l.dropIndex = stops.lastIndexOf(l.city); });
     out.load = loads; out.stops = stops; out.route = route; out.km = Math.round(km);
     out.units = loads.reduce(function (s, l) { return s + l.units; }, 0);
     out.intervals = route.intervals;
     out.capOk = out.intervals.every(function (k) { return usedCapacity(k) + 1 <= state.capacity; });
     out.revenue = loads.reduce(function (s, l) { return s + Math.round(l.reward * l.units / l.qty); }, 0);
-    estimateRent(out, tr);
+    out.schedule = TT.schedule(state,tr,stops,route,loads);
+    estimateRent(out);
     // 保留最低计费里程，行驶和交付使用未取整的实际轨道里程。
     out.cost = freightCost(km);
     out.profit = out.revenue - out.cost - out.toll - out.share;
-    out.duration = Math.round(km / (80 * tr.speed) * 10) / 10;
-    out.etaMonth = Math.max(1, Math.ceil(km / (600 * tr.speed)));
-    // 多站卸货按各自的到站月份判断交期，首单教学和需求板共用这个预估。
-    out.lateLoad = loads.filter(function (l) {
-      var months = Math.max(1, Math.ceil(route.stopKm[l.dropIndex] / (600 * tr.speed)));
-      return state.month + months - 1 > Math.min(demandById(l.orders[0]).due,state.monthLimit);
+    out.duration = (out.schedule.end-out.schedule.start)/60;
+    out.etaDays = TT.dueDay(out.schedule.end)-state.day+1;
+    out.lateLoad = loads.filter(function (l,i) {
+      return TT.dueDay(out.schedule.drops[i]) > Math.min(demandById(l.orders[0]).due,state.dayLimit);
     })[0] || null;
     var electricOk = !tr.electricOnly || state.cities.length >= 12;
     out.valid = true;
     if (!electricOk) { out.valid = false; out.reason = '动车组需要至少 12 个已解锁站点'; }
+    else if (TT.dueDay(out.schedule.end) > state.dayLimit) { out.valid = false; out.reason = '赛期内无法跑完全程'; }
+    else if (out.lateLoad) { out.valid = false; out.reason = '无法按期卸货'; }
     else if (!out.capOk) { out.valid = false; out.reason = '区间在途列车已达容量上限，升级复线'; }
     else if (state.cash < out.cost) { out.valid = false; out.reason = '资金不足，发车需要 ' + out.cost; }
     else if (out.profit <= 0) { out.valid = false; out.reason = '该趟预计亏损，换个订单组合'; }
@@ -455,44 +459,55 @@
 
   function dispatch() {
     var e = estimate();
-    if (!e.valid) { notify(e.reason, true); return; }
+    if (!e.valid) { notify(e.reason, true); emit(); return; }
     launch(e,fleetById(state.draft.trainId),null);
     state.draft = { orderIds:[], trainId:null, stops:[], load:[] };
     state.selectedOrder = null;
+    scheduleLines();
     notify('已发车 · ' + e.stops.length + ' 站 / ' + e.km + ' km · 装 ' + e.units + ' 单位');
     emit();
   }
   function launch(e,loco,lineId) {
+    beginDay();
     state.cash -= e.cost;
     ops.record('dispatch','发车 ' + loco.name,-e.cost,lineId);
     if (!e.industry) e.load.forEach(function (l) { station(l.from).stock -= l.units; });
     var trip = { id:'P' + (++uid), industry:!!e.industry, trainId:loco.id, lineId:lineId, stops:e.stops.slice(), load:e.load.slice(),
-      progress:0, km:e.km, route:e.route, intervals:e.intervals, etaMonth:e.etaMonth,
+      schedule:e.schedule, progress:0, km:e.km, route:e.route, intervals:e.intervals, etaDays:e.etaDays,
       cost:e.cost, revenue:e.revenue, delivered:{}, tollLog:[], nextVisit:0, paidTolls:0 };
-    visitStops(trip,0);
+    visitStops(trip,TT.now(state));
     state.trips.push(trip);
-    loco.status = 'running'; loco.tripId = trip.id; loco.progress = 0; loco.phase = 0;
+    state.running = true;
+    loco.status = 'running'; loco.tripId = trip.id; loco.progress = 0;
+    loco.phase = e.schedule.phases[0].phase;
+  }
+  function releaseTrain(id) {
+    var loco = fleetById(id);
+    loco.status = 'idle'; loco.tripId = null; loco.progress = 0; loco.phase = 'idle';
+    loco.name = train(state.train).name + ' ' + loco.id.slice(1);
   }
   function cancelTrip(id) {
     if (state.finished) return;
     var t = null;
     for (var i = 0; i < state.trips.length; i++) if (state.trips[i].id === id) { t = state.trips[i]; break; }
     if (!t) return;
-    if (t.industry) { notify('工业班列请在货场暂停，返站后可释放列车',true); return; }
-    var loco = fleetById(t.trainId);
-    if (loco) { loco.status = 'idle'; loco.tripId = null; loco.progress = 0; }
+    if (t.lineId) { notify('请暂停线路，返站后可释放列车',true); return; }
+    settleTolls(t,Infinity,ops.items());
+    releaseTrain(t.trainId);
     state.trips = state.trips.filter(function (x) { return x.id !== id; });
+    scheduleLines();
+    if (!hasWork()) state.running = false;
     notify('已取消出车，装载货物丢弃', true);
     emit();
   }
 
   // 经过时锁定过路费收款方，卸货时按当前归属分成。重访同站按实际次数计算。
-  function visitStops(t, travelled) {
+  function visitStops(t,time) {
     var r = t.route;
-    while (t.nextVisit < r.passed.length && r.passedKm[t.nextVisit] <= travelled + 1e-8) {
+    while (t.nextVisit < r.passed.length && t.schedule.visits[t.nextVisit] <= time+TT.EPS) {
       var i = t.nextVisit++, id = r.passed[i], count = contest.visit(id);
       var rent = rentFor(id,0,count);
-      if (rent.toll) t.tollLog.push({ city:id, owner:rent.owner, amount:rent.toll, month:state.month, visit:i });
+      if (rent.toll) t.tollLog.push({ city:id, owner:rent.owner, amount:rent.toll, day:state.day, visit:i });
       t.load.forEach(function (l) {
         if (r.stopVisit[l.dropIndex] === i) l.useCount = count;
       });
@@ -504,16 +519,23 @@
       contest.pay(fee.owner, fee.city, fee.amount, 'toll', items,t.lineId);
     }
   }
-  function tickTrains(items,completed) {
-    var tr = train(state.train), dpm = 600 * tr.speed, done = [];
+  function pruneDraft() {
+    state.draft.orderIds = state.draft.orderIds.filter(function (id) { return demandById(id); });
+    if (!demandById(state.selectedOrder)) state.selectedOrder = state.draft.orderIds[0] || null;
+    if (!state.draft.orderIds.length) state.draft.stops = [];
+  }
+  function tickTrains(time) {
+    var items = ops.items(), changed = false;
     state.trips.forEach(function (t) {
-      t.progress = Math.min(1, t.progress + dpm / t.route.km);
       var loco = fleetById(t.trainId);
-      if (loco) { loco.progress = t.progress; loco.phase = t.progress; }
-      var travelled = t.progress * t.route.km;
-      visitStops(t, travelled);
+      var phase = TT.phaseAt(t.schedule,time);
+      loco.phase = phase ? phase.phase : 'done';
+      t.progress = TT.progress(t,time,phase);
+      loco.progress = t.progress;
+      visitStops(t,time);
       t.load.forEach(function (l, li) {
-        if (t.delivered[li] || travelled + 1e-8 < t.route.stopKm[l.dropIndex]) return;
+        if (t.delivered[li] || time+TT.EPS < t.schedule.drops[li]) return;
+        changed = true;
         t.delivered[li] = 1;
         settleTolls(t,t.route.stopVisit[l.dropIndex],items);
         if (t.industry) {
@@ -530,6 +552,7 @@
         var pay = Math.round(d.reward * got / qtyBefore);
         d.qty -= got; d.reward -= pay;
         state.cash += pay;
+        state.todayGross += pay;
         items.push({ type:'delivery',lineId:t.lineId,label:'交付 ' + N.cargo[l.cargo].short + ' ×' + got + ' @' + station(l.city).name, value:pay });
         var rate = rentFor(l.city,pay,l.useCount);
         contest.pay(rate.owner,l.city,rate.share,'share',items,t.lineId);
@@ -538,19 +561,18 @@
           st.demands = st.demands.filter(function (x) { return x.id !== d.id; });
         }
       });
-      if (t.progress >= 1) {
-        settleTolls(t,Infinity,items);
-        if (t.industry) industry.returned(t);
-        if (t.lineId) completed.push({lineId:t.lineId, stops:t.stops, km:t.km, trainId:t.trainId});
-        done.push(t.id);
-      }
     });
-    done.forEach(function (id) {
-      var t = state.trips.filter(function (x) { return x.id === id; })[0];
-      var loco = t && fleetById(t.trainId);
-      if (loco) { loco.status = 'idle'; loco.tripId = null; loco.progress = 0; }
-      state.trips = state.trips.filter(function (x) { return x.id !== id; });
+    state.trips = state.trips.filter(function (t) {
+      if (time+TT.EPS < t.schedule.end) return true;
+      changed = true;
+      settleTolls(t,Infinity,items);
+      if (t.industry) industry.returned(t);
+      state.completed.push({lineId:t.lineId,stops:t.stops,km:t.km,trainId:t.trainId,minute:state.minute});
+      releaseTrain(t.trainId);
+      return false;
     });
+    if (changed) pruneDraft();
+    return changed;
   }
 
   // 离指定坐标最近的单线小站（IP 推荐基地）
@@ -598,7 +620,7 @@
       // 地图仍读取施工图层，购站即时生效，图层始终为空。
       building:{}, lines:[], suggestion:null,
       cash: 10000 + (buff.cash || 0),
-      month: 1,
+      day:1, minute:0, running:false, speed:1, dayStarted:false, completed:[], todayGross:0,
       cities: initialCities(b),
       home: null,
       citySpent: 0,
@@ -615,7 +637,7 @@
     ops = N.createOperations(state,{plan:buildPlan, launch:launch, source:sourceFor, cityPrice:cityPrice,
       canExpand:canExpand, emit:emit, notify:notify});
     industry = N.createIndustry(state,{launch:launch,cost:freightCost,emit:emit,invest:ops.invest,
-      record:ops.record,expansionSource:ops.expansionSource});
+      beginDay:beginDay,record:ops.record,expansionSource:ops.expansionSource});
     state.home = state.cities[0];
     startContest();
     emit();
@@ -623,7 +645,7 @@
   function seedCity(id) {
     var s = station(id), cd = candidateDemand(s);
     s.demands.push({ id:(s.owner === 'player' ? 'D' + (++demandUid) : 'A' + (++aiDemandUid)),
-      cargo:cd.cargo, qty:cd.qty, due:state.month + 5,
+      cargo:cd.cargo, qty:cd.qty, due:state.day + 5,
       reward:Math.round(cd.qty * N.cargo[cd.cargo].price * 8), city:id });
   }
   function startContest() {
@@ -658,7 +680,7 @@
     if (state.finished || stationAvailable(id)) return false;
     var c = cityCandidates().filter(function (x) { return x.id === id; })[0];
     if (!c || type !== c.type) { notify('该站不在可交易范围内', true); return false; }
-    if (c.cooldown) { notify('该站还需 ' + c.cooldown + ' 个月才能买断',true); return false; }
+    if (c.cooldown) { notify('该站还需 ' + c.cooldown + ' 天才能买断',true); return false; }
     if (state.cash < c.price) { notify('资金不足，需要 ' + c.price, true); return false; }
     if (!contest.buy(c)) return false;
     ops.invest(({buy:'购站 ',takeover:'买断 ',redeem:'赎回 '})[type] + c.name,-c.price);
@@ -676,8 +698,8 @@
     if (state.cash < tr.price) { notify('资金不足，需要 ' + tr.price, true); return; }
     state.cash -= tr.price; state.train = id;
     ops.invest('车型换代 ' + tr.name,-tr.price);
-    state.fleet.forEach(function (t) { t.name = tr.name + ' ' + t.id.slice(1); });
-    notify('车辆换代：' + tr.name + ' · 全部列车 ' + tr.haul + ' 节、速度 ×' + tr.speed);
+    state.fleet.forEach(function (t) { if (t.status === 'idle') t.name = tr.name + ' ' + t.id.slice(1); });
+    notify('车辆换代：' + tr.name + ' · 全部列车 ' + tr.haul + ' 节、' + tr.kmh + ' km/h，已出发列车本趟保持原车型');
     emit();
   }
   // 复线 / 区间容量升级暂不开放，只在列车列表里提供购入列车
@@ -706,24 +728,25 @@
     return a.cash + (a === state ? train(state.train).price + industry.worth() : 0) + a.fleet.length * 1200 + a.citySpent * 0.8;
   }
 
-  // 月度结算：产出 → 玩家推进/交付 → 需求刷新 → AI 执行预告 → 维护、排名及下一期预告。
-  function advance() {
-    if (!state || state.finished) return;
-    contest.beginMonth();
-    var items = ops.items(), completed = [];
+  // 旧日账本和货场记录保留至新一天首次运行，日内不会重复重置。
+  function beginDay() {
+    if (state.dayStarted) return;
+    state.dayStarted = true;
+    contest.beginDay();
+    industry.beginDay();
+  }
+  function closeDay() {
+    var items = ops.items();
+    industry.produce();
     state.discovered.forEach(function (id) {
       var s = station(id);
-      if (s.produce) s.stock = Math.min(s.stockCap, s.stock + s.rate);
+      if (s.produce) s.stock = Math.min(s.stockCap, s.stock+s.rate);
     });
-    ops.runLines();
-    industry.beginMonth();
-    tickTrains(items,completed);
-    industry.produce();
     var expired = 0;
     state.discovered.forEach(function (id) {
       var s = station(id), before = s.demands.length;
-      // 截止月仍可完成交付，交付结算后清掉余单，避免下月继续接过期单。
-      s.demands = s.demands.filter(function (d) { return d.due > state.month; });
+      // 截止日仍可完成交付，交付结算后清掉余单，避免次日继续接过期单。
+      s.demands = s.demands.filter(function (d) { return d.due > state.day; });
       if (s.owner === 'player') expired += before - s.demands.length;
     });
     if (expired) items.push({ label:'到期未完成需求 ' + expired + ' 条', value:0 });
@@ -731,17 +754,74 @@
     state.ai.forEach(function (a) { generateDemands(false,a); });
     contest.turn();
     contest.clearUses();
-    state.draft.orderIds = state.draft.orderIds.filter(function (id) { return demandById(id); });
-    if (!demandById(state.selectedOrder)) state.selectedOrder = state.draft.orderIds[0] || null;
-    if (!state.draft.orderIds.length) state.draft.stops = [];
-    state.ledger = ops.closeMonth();
-    state.ledger.completed = completed;
+    pruneDraft();
+    state.ledger = ops.closeDay();
+    state.ledger.completed = state.completed;
+    state.completed = []; state.todayGross = 0;
     state.ledgers.push(state.ledger);
-    state.month++;
-    contest.endMonth();
+    state.day++; state.minute = 0; state.dayStarted = false;
+    ops.checkOrders();
+    contest.endDay();
     var total = state.ledger.total;
-    notify('第 ' + (state.month - 1) + ' 月结算 · 净利 ' + (total >= 0 ? '+' : '') + total);
+    notify('第 ' + (state.day - 1) + ' 日结算 · 净利 ' + (total >= 0 ? '+' : '') + total);
+  }
+  function scheduleLines() {
+    ops.runLines();
+    industry.runLines();
+  }
+  function hasWork() {
+    return state.trips.length || state.lines.some(function (l) { return !l.paused && l.waitStock; }) ||
+      state.freight.some(function (f) { return !f.paused && !f.blocked && !f.stocked; });
+  }
+
+  // 只在经过站、卸货、返站或日界处切分。即使一次跳过数小时，返站也能立即续发。
+  function advanceMinutes(minutes,live) {
+    if (!state || state.finished || !(minutes>0) || !isFinite(minutes) || (live && !state.running)) return;
+    var end = TT.now(state)+minutes, dirty = false, running = state.running;
+    while (!state.finished && TT.now(state) < end-TT.EPS) {
+      if (!state.dayStarted) {
+        beginDay(); scheduleLines();
+        dirty = true;
+      }
+      var midnight = state.day*TT.DAY, time = Math.min(end,midnight);
+      state.trips.forEach(function (t) {
+        time = Math.min(time,t.schedule.end);
+        if (t.nextVisit < t.route.passed.length) time = Math.min(time,t.schedule.visits[t.nextVisit]);
+        t.schedule.drops.forEach(function (drop,i) {
+          if (!t.delivered[i]) time = Math.min(time,drop);
+        });
+      });
+      state.minute = time-(state.day-1)*TT.DAY;
+      var changed = tickTrains(time);
+      if (time+TT.EPS >= midnight) {
+        closeDay(); dirty = true;
+      } else if (changed) {
+        scheduleLines(); dirty = true;
+      }
+      if (state.finished || ((changed || !state.dayStarted) && !hasWork())) {
+        state.running = false;
+        if (live) break;
+      }
+    }
+    if (!running && !live) state.running = false;
+    if (dirty || running !== state.running) emit();
+  }
+  function advance() {
+    if (state && !state.finished) advanceMinutes(TT.DAY-state.minute);
+  }
+  function setRunning(on) {
+    if (!state || state.finished) return;
+    state.running = !!on;
+    if (on) { beginDay(); scheduleLines(); }
     emit();
+  }
+  function changeSpeed() {
+    if (!state || state.finished) return;
+    state.speed = state.speed === 1 ? 4 : state.speed === 4 ? 16 : state.speed === 16 ? 64 : 1;
+    emit();
+  }
+  function tick(seconds) {
+    if (state && state.running) advanceMinutes(seconds*state.speed,true);
   }
 
   // 回到基地选择页：清空全部对局状态（不 emit，避免渲染层读到 null）
@@ -765,10 +845,14 @@
     actor:actor, ownerOf:ownerOf, takeoverPrice:takeoverPrice, takeover:takeover, redeem:redeem,
     rentFor:rentFor, ranking:function () { return contest.ranking(); },
     saveLine:function (config) { return ops.saveLine(config); },
-    manageLine:function (id,action) { return ops.manageLine(id,action); },
+    manageLine:function (id,action,orderId) { return ops.manageLine(id,action,orderId); },
+    linePlan: function (line,orderId) { return ops.linePlan(line,orderId,true); },
+    lineOrders: function (line) { return ops.lineOrders(line); },
     available:function (t) { return ops.available(t); },
     outstanding:function (d) { return ops.outstanding(d); },
-    netWorth: netWorth, advance: advance, reset: init,
+    tripTimeline:function (t) { return TT.visual(t,TT.now(state)); },
+    netWorth:netWorth, advance:advance, advanceMinutes:advanceMinutes, tick:tick,
+    setRunning:setRunning, changeSpeed:changeSpeed, reset:init,
     nearestSingleStation: nearestSingleStation, searchStations: searchStations, initStation: init
   };
 })(window);

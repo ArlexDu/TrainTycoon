@@ -93,7 +93,7 @@
       <div class="panel" data-panel="orders" data-stage="1">
         <div class="panel-head" tabindex="0" role="button" aria-expanded="true"><span>01 / 需求板</span><span class="panel-tag">ORDERS</span></div>
         <div class="panel-body">
-          <div class="field-label">待满足需求 <span class="dim" id="demand-count">按截止月排序</span></div>
+          <div class="field-label">待满足需求 <span class="dim" id="demand-count">按截止日排序</span></div>
           <div class="tabs" id="demand-scope"></div>
           <div class="orders-head" id="orders-head"></div>
           <div class="orders" id="demand-board"></div>
@@ -163,19 +163,21 @@
             <select id="line-from"></select>
             <label for="line-to">卸货站</label>
             <select id="line-to"></select>
+            <label for="line-order">本次需求</label>
+            <select id="line-order"></select>
             <div id="line-summary"></div>
             <div class="field-label">分配空闲列车 · 可多选</div>
             <div id="line-trains"></div>
             <div class="line-buttons">
               <button class="mini" id="line-cancel">取消</button>
-              <button class="mini" id="line-save">开通自动运输</button>
+              <button class="mini" id="line-save">开通并发车</button>
             </div>
           </div>
         </div>
       </div>
       <div class="panel" data-panel="ledger" data-stage="5">
-        <div class="panel-head" tabindex="0" role="button" aria-expanded="true"><span>06 / 月度结算</span><span class="panel-tag">LEDGER</span></div>
-        <div class="panel-body"><div class="ledger" id="ledger"><span class="empty">尚未结算，点击底部「推进一月」。</span></div></div>
+        <div class="panel-head" tabindex="0" role="button" aria-expanded="true"><span>06 / 每日结算</span><span class="panel-tag">LEDGER</span></div>
+        <div class="panel-body"><div class="ledger" id="ledger"><span class="empty">尚未结算，点击底部「推进一天」。</span></div></div>
       </div>
     </aside>
   </main>
@@ -183,12 +185,13 @@
   <footer class="timeline">
     <div class="timeline-head">
       <span>在途列车 <span class="dim">/ IN TRANSIT</span></span>
-      <span class="dim" id="timetable-hint">点条目跟随 · 车厢装卸实时变化</span>
+      <span class="dim" id="timetable-hint">点击跟车 · 卸完到账 · 固定线路自动返站</span>
     </div>
     <div class="timeline-rows" id="timeline-rows"></div>
     <div class="controls">
-      <button class="primary" id="advance">推进一月 ▶</button>
-      <button class="mini" id="auto">自动运行</button>
+      <button class="mini" id="auto" title="发车自动走时，暂停时列车和装卸均冻结">▶ 继续</button>
+      <button class="mini" id="speed" title="切换时间倍率，1 倍速每秒经过 1 个游戏分钟，可切换 4、16、64 倍速">1×</button>
+      <button class="primary" id="advance" title="快进到明天零点，按时间顺序处理所有行程并结算今天">推进一天 ▶</button>
       <button class="mini" id="service-shortcut">固定线路</button>
       <button class="mini" id="open-yard" title="建工厂，加工原料，出售成品">▦ 体素货场 · 建厂</button>
       <button class="mini" id="tutorial-btn">教程</button>
@@ -215,7 +218,7 @@
   <div class="start-box">
     <div class="start-head"><span class="brand-mark">▦</span> 选择基地 <span class="ver">开局</span></div>
     <div class="start-sub">从一座城起家，与 3 家 AI 争夺站点。新手教学会带你送出首单，再建厂卖货。 <button class="mini" id="start-help-toggle">说明 ⌄</button></div>
-    <div id="start-help" class="start-help hidden">选择推荐基地或搜索任意车站。开局有 10,000 起步资金，相邻站点买下就能使用，也能继续购买下一站。买车后接单发货。点「AI 对手」里的下月目标可提前布局。借用对手的站点需支付租费，失去的站点可以赎回。赛期最长 60 个月，按净资产排名。</div>
+    <div id="start-help" class="start-help hidden">选择推荐基地或搜索任意车站。开局有 10,000 起步资金，相邻站点买下就能使用，也能继续购买下一站。买车接单后，发车自动走时。卸货到账，日末结算维护。点「AI 对手」里的次日目标可提前布局。借用对手的站点需支付租费，失去的站点可以赎回。赛期最长 60 天，按净资产排名。</div>
     <div class="competition-choice">
       <label for="difficulty">竞争强度</label>
       <select id="difficulty" class="mini">
@@ -252,6 +255,7 @@
 <script src="src/territory.js"></script>
 <script src="src/operations.js"></script>
 <script src="src/industry.js"></script>
+<script src="src/timetable.js"></script>
 <script src="src/game.js"></script>
 <script src="src/map.js"></script>
 <script src="src/ui.js"></script>
