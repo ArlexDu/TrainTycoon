@@ -137,6 +137,13 @@
   function benefit(c) {
     return '本站卖 1 件 +'+number(I.localPrice(c.output))+' · 运到他站外销 +'+number(P[c.output].price);
   }
+  function economics(p) {
+    var o=p.outlook || I.outlook(id,p);
+    if (!o) return '';
+    return '<div class="yd-economy'+(o.net<=0?' loss':'')+'">日售 1 件，预计净利 <b>'+
+      (o.net>0?'+':'')+number(o.net)+'</b><small>售价 '+p.local+' − 运费 '+o.freight+
+      ' − 全部维护 '+o.maintenance+'</small>'+(o.net<=0?'可换配方或增加其他收入。':'')+'</div>';
+  }
   function material(a) {
     var text=unit(a.cargo,a.need)+'<small>';
     if (a.have>=a.need) text+='已备齐 · 库存 '+a.have;
@@ -177,14 +184,19 @@
     var recipe=note(detail(c))+note(benefit(c));
     if (a.make) return buyStep(0,title,recipe+note('先建'+C[a.make].name+'生产'+good(a.cargo).name+
       '，也可以从其他工厂调入。'),'build '+a.make,'建'+C[a.make].name,C[a.make].cost);
-    if (!a.path) return instruction(0,title,recipe+note('暂时没有可逐站开通的货源。去铁路图查找可买断的产地，或换一种配方。'),
-      primary('close','查看铁路图'),btn('tab build','其他配方'));
+    if (!a.path) {
+      var alt=I.recommend(id);
+      if (isFinite(alt.price)) return instruction(0,title,recipe+note('当前路线无法备齐原料。可保留计划，或改建'+C[alt.type].name+'。'),
+        primary('learn '+alt.type,'改学'+C[alt.type].name),btn('close','查看铁路图'));
+      return instruction(0,title,recipe+note('暂时没有能备齐原料的基础配方。可先接单，或改到其他站建厂。'),
+        global.Tutorial.industry?primary('graduate','结束教学，继续经营'):primary('close','返回铁路图'),btn('tab build','其他配方'));
+    }
     var path=a.path.path, first=path[1], dest=path[path.length-1];
     var source=note(name(dest)+'出产'+good(a.cargo).name+'。'+(path.length>2?'从已开通的邻站逐站扩张。':'买下即可安排班列。'))+
       '<div class="yd-path">'+path.map(name).join(' → ')+'</div>';
     var offer=G.cityCandidates().filter(function (x) { return x.id===first && x.type==='buy'; })[0];
     if (!offer) return instruction(0,title,recipe+source,primary('close','查看铁路图'));
-    return buyStep(0,title,recipe+source+note('预计还需购站费 '+number(a.path.price)+'。购站后立即开通。'),
+    return buyStep(0,title,recipe+source+note('预计还需购站费 '+number(a.path.price)+'。购站后立即开通。')+economics(p),
       'expand '+first,'开通'+name(first),offer.price);
   }
   function arrange(p) {
@@ -192,8 +204,7 @@
     var route=loads.map(function (l) { return name(l.from)+'装'+unit(l.cargo,l.units); }).join(' → ')+' → '+name(id);
     var detailText=note(route);
     if (!trip.ok) return instruction(2,'调整班列',detailText+note(esc(trip.reason)),primary('recipe '+p.type,'查看配车方案'));
-    detailText+=note('往返 '+Math.round(trip.route.km)+' km。按每趟加工 1 件、本站卖出估算，售价 '+p.local+
-      ' − 运费 '+trip.cost+' = '+(p.local-trip.cost)+'。另扣维护及可能的过路费。');
+    detailText+=note('往返 '+Math.round(trip.route.km)+' km，过路费另计。')+economics(p);
     if (!t) {
       if (st.trips.some(function (x) { return !x.lineId; })) return instruction(2,'等待空车运料',detailText,primary('advance','推进一天，等车返回'));
       if (st.draft.orderIds.length) return instruction(2,'列车已分配给订单',detailText+note('先发出已接的订单，或另购列车。'),primary('close','处理订单'),btn('tab lines','查看车队'));
@@ -213,9 +224,9 @@
     if (sale) {
       return instruction(4,'新手教学完成',
         '<div class="yd-paid">第 '+sale.day+' 日 · 售出 '+sale.units+' 件'+sale.product+'，到账 +'+number(sale.amount)+'</div>'+
-        note(st.freight.length?'班列将按排班继续运料。要用同一列车接订单，可在「班列」释放已返站的车辆。':
-          '你已经学会运输、建厂和销售。继续生产，或回到铁路图接下一单。'),
-        primary('graduate','完成教学，返回铁路图'),btn('stay','留在货场'));
+        note('成品默认留在仓库。可设置自动出售，预留升级或外销所需的数量。')+
+        (st.freight.length?note('班列将继续运料。要接单，可在「班列」释放已返站的车辆。'):''),
+        primary('graduate','完成教学，返回铁路图'),btn('tab stock','设置自动出售')+btn('stay','留在货场'));
     }
     var auto=st.freight.filter(function (f) {
       return !f.paused && f.to===id && f.outlet && f.outlet.cargo===k && f.outlet.sale;
@@ -235,7 +246,7 @@
           '，外销 +'+p.market+'。也可留下继续加工或扩建。'),
         primary('advance','推进一天'),btn('outlet '+auto.id,'留存成品'));
     }
-    if (b && qty && (!receipt || receipt.day<st.day || b.paused || I.capacity(id).free===0)) {
+    if (b && qty && y.reserves[k]===undefined && (!receipt || receipt.day<st.day || b.paused || I.capacity(id).free===0)) {
       return instruction(3,good(k).name+'已入库，卖出才有收入',note('库存 '+qty+' 件。'+benefit(c)+'，外销需另付运费。')+
         note(({steel:'钢材还能制造设备、铁路构件和站台。',machine:'工业设备可升级工厂或加建站台。',parts:'铁路构件可升级仓库。'})[k] ||
           '可以直接在本站出售，或在仓库选「运往他站」由班列外销。'),primary('sell '+k,'本站卖 1 件 · +'+p.local),btn('tab stock','管理库存'));
@@ -247,8 +258,8 @@
     }
     if (b && b.paused) return instruction(2,c.name+'已停产',note('复工后，每日结算时自动加工。'),primary('pause '+b.id,'恢复生产'));
     if (p.missing.length) return expand(p,b,p.missing[0]);
-    if (!b) return buyStep(1,'推荐建'+c.name,note(detail(c))+note(benefit(c)+'。'+
-      (p.trip?'还要派车调入原料。':'本站原料可以直接加工。')+'建厂费只付一次。'),'build '+p.type,'建'+c.name,c.cost);
+    if (!b) return buyStep(1,'建造'+c.name,note(detail(c))+economics(p)+
+      note((p.trip?'还要派车调入原料。':'本站原料可以直接加工。')+'建厂费只付一次，过路费另计。'),'build '+p.type,'建'+c.name,c.cost);
     var issue=p.inputs.filter(function (a) {
       return a.have<a.need && !a.transit && a.line && (a.line.paused || a.line.blocked);
     })[0];
@@ -270,7 +281,8 @@
     var info=running ? running.line.id+' 卸货后，日末' : '每日结算时，';
     return instruction(2,arrived?'原料正在运来':running?'班列已排好，下一步生产':'工厂已就绪',note(detail(c))+
       note(info+c.name+'自动消耗原料，最多生产 '+I.rate(id,b)+' 件/日。'+
-      (b.last && !qty?'昨日生产 '+b.last+' 件，现已出库。':'成品进仓后可在这里出售。')),
+      (y.reserves[k]!==undefined?'日末保留 '+y.reserves[k]+' 件，其余自动出售。':
+       b.last && !qty?'昨日生产 '+b.last+' 件，现已出库。':'成品进仓后可在这里出售。')),
       primary('advance',arrived?'推进一天，等待到货':'推进一天，开始生产'),running?btn('tab lines','查看班列'):'');
   }
   function guide(y) {
@@ -335,20 +347,29 @@
           note(detail(c))+(hint?note(benefit(c))+row('<small>'+hint+'</small>',btn('learn '+k,'看建厂步骤')):''),plan && plan.type===k);
       }).join('');
   }
+  function salePolicy(y,k,cap) {
+    var keep=y.reserves[k], opts=[['off','手动出售'],[0,'自动全卖']];
+    for (var n=1;n<=Math.max(cap.total,keep || 0);n++) opts.push([n,'保留 '+n+' 件']);
+    return '<div class="yd-policy">'+row('日末自动出售',select('reserve '+k,opts,keep===undefined?'off':keep,good(k).name+'日末自动出售'))+
+      (keep===undefined?'':note('加工后超出 '+keep+' 件的部分在本站卖出。外销或升级用料请提前留足。'))+'</div>';
+  }
   function stock(y,cap) {
     var s=G.station(id), body=card(row('原产区 · '+unit(s.produce),'<b>'+s.stock+' / '+s.stockCap+'</b>')+
       note('每日补充 '+s.rate+' 件，与普通货运共享。加工优先使用调入库存。'));
+    var alert=I.attention(id);
+    if (alert && alert.space) body=card('<b>'+alert.line.id+' 还缺 '+alert.space+' 格仓位</b>'+
+      note('可立即出售成品、调走库存或扩建仓库。日末自动出售会在加工后执行。')+btn('tab build','扩建仓库'),true);
     body+='<h3>仓容占用 · '+(cap.used+cap.pending)+' / '+cap.total+' 格</h3>'+capacityBar(cap)+
       '<div class="yd-capacity"><span>已入库 '+cap.used+'</span><span>在途预留 '+cap.pending+
       '</span><span>空余 '+cap.free+' 格</span></div>';
     if (!cap.used && !cap.pending) body+=note('仓库空闲。工厂产出和班列调入的货物会显示在这里。');
     goods.forEach(function (k) {
       var n=y.bins[k] || 0, pending=cap.transit[k] || 0;
-      if (!n && !pending) return;
+      if (!n && !pending && !(P[k] && (produces(id,k) || y.reserves[k]!==undefined))) return;
       body+=card(row(unit(k,n),'<small>'+(pending?'在途 +'+pending:'现货')+'</small>')+
         (P[k]?note('本站 '+I.localPrice(k)+' / 件 · 外销 '+P[k].price+' / 件'):'')+
         (n?'<div class="yd-actions">'+(P[k]?btn('sell '+k,'出售 1 件')+btn('all '+k,'全部出售'):'')+
-          btn('send '+k,'运往他站')+'</div>':''));
+          btn('send '+k,'运往他站')+'</div>':'')+(P[k]?salePolicy(y,k,cap):''));
     });
     return body+'<h3>本站累计销售额　'+number(y.sales)+'</h3>'+note('外销按收货站结算。站内出售即时到账，统一计入当日账本。');
   }
@@ -491,7 +512,7 @@
     var r=p.bid ? I.manage(id,p.bid,'move',{x:x,y:y,rotate:p.rotate}) : I.build(id,p.type,x,y,p.rotate);
     if (r.ok) {
       selection=p.bid || I.yard(id).buildings.slice(-1)[0].id;
-      if (C[p.type].output) focusType=p.type;
+      if (C[p.type].output) { focusType=p.type; global.Tutorial.selectFactory(id,p.type); }
       plan=null; tab='work'; draw(true);
     }
     report(r);
@@ -546,14 +567,15 @@
     fit();
   }
   function stopAuto() { if (el('auto').classList.contains('running')) el('auto').click(); }
-  function open(stationId) {
+  function open(stationId,section) {
     if (!G.state || G.state.finished) return;
     if (!N.rail) return global.UI.toast('铁路网加载中，请稍后再打开货场');
     stopAuto(); global.UI.hideStationTip();
     st=G.state; I=G.industry;
     id=st.cities.indexOf(stationId)>=0 ? stationId : st.cities[0];
     global.Tutorial.visitYard(id);
-    angle=32; zoom=1; tab='work'; plan=draft=selection=focusType=seenReceipt=null; teaching=true; sceneKey='';
+    angle=32; zoom=1; tab=section || 'work'; plan=draft=selection=seenReceipt=null; teaching=true; sceneKey='';
+    focusType=global.Tutorial.industry && global.Tutorial.industry.type;
     el('app').inert=true; root.classList.remove('hidden');
     root.innerHTML='<div id="yd-head"></div><div class="yd-main"><div class="yd-yard">'+
       '<div id="yd-view"></div><div id="yd-stage"></div><div id="yd-flow" class="hidden"></div><div id="yd-status"></div><div id="yd-dock"></div></div>'+
@@ -577,6 +599,7 @@
     if (action==='resume') { teaching=true; tab='work'; return draw(true); }
     if (action==='teach') { teaching=!teaching; return draw(true); }
     if (action==='learn') {
+      global.Tutorial.selectFactory(id,k);
       tab='work'; teaching=true; focusType=k; plan=draft=selection=null; return draw(true);
     }
     if (action==='expand') {
@@ -658,7 +681,12 @@
     var key=e.target.dataset.field;
     if (key==='station') {
       id=e.target.value; tab='work'; selection=focusType=plan=draft=null;
-      global.Tutorial.visitYard(id); draw(true);
+      global.Tutorial.visitYard(id);
+      focusType=global.Tutorial.industry && global.Tutorial.industry.type;
+      draw(true);
+    } else if (key && key.indexOf('reserve ')===0) {
+      var value=e.target.value;
+      report(I.setReserve(id,key.slice(8),value==='off'?null:Number(value)));
     } else if (draft) changeDraft(key,e.target.value);
   };
   root.onmouseover=root.onfocusin=function (e) {
@@ -673,7 +701,7 @@
   global.addEventListener('resize',fit);
   document.addEventListener('click',function (e) {
     var b=e.target.closest('[data-open-yard]');
-    if (b && G.state) { e.stopPropagation(); open(b.dataset.openYard); }
+    if (b && G.state) { e.stopPropagation(); open(b.dataset.openYard,b.dataset.yardTab); }
   },true);
   el('open-yard').onclick=function () {
     var course=global.Tutorial.industry;

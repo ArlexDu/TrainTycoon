@@ -62,6 +62,7 @@
       });
       found.sort(function (a,b) {
         return Number(a.late)-Number(b.late) || Number(a.profit <= 0)-Number(b.profit <= 0) ||
+          (d.guaranteed ? Number(b.id===st.base.firstSource)-Number(a.id===st.base.firstSource) : 0) ||
           (d.id === 'D1' ? a.path.length-b.path.length : 0) ||
           (a.price-a.profit)-(b.price-b.profit) || a.km-b.km;
       });
@@ -234,8 +235,9 @@
     // 发车成本在出发时已经扣现，结算只汇总。买车和站点交易单列现金流。
     function closeDay() {
       var unit = G.trainMaintenance();
-      var maintain = st.cities.length * 15 + st.fleet.length * unit;
-      record('maintain','站点维护 ×' + st.cities.length,-st.cities.length * 15);
+      var maintain = G.maintenance();
+      var stations = maintain - st.fleet.length * unit;
+      record('maintain','站点维护 ×' + st.cities.length,-stations);
       if (st.fleet.length) record('maintain','列车维护 ×' + st.fleet.length,-st.fleet.length * unit);
       st.cash -= maintain;
       var totals = {}, total = 0;

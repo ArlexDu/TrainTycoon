@@ -34,7 +34,8 @@
         if (!s.onRail) return '<div class="dim">' + esc(s.name) + ' · 暂无可用轨道</div>';
         if (!s.canStart) return '<div class="dim">' + esc(s.name) + ' · 暂无可解锁的邻站</div>';
         return '<div class="search-hit" data-station="' + esc(s.id) + '">' + esc(s.name) +
-          (s.singleLine ? '<span class="dim"> 单线小站</span>' : '') + '</div>';
+          (s.singleLine ? '<span class="dim"> 单线小站</span>' : '') +
+          (s.nearbyFactory ? '' : '<span class="dim"> · 建厂可能需远途备料</span>') + '</div>';
       }).join('') : '<span class="dim">没有匹配的站点</span>';
     }
     input.oninput = render;
@@ -51,7 +52,7 @@
       c.classList.toggle('on', on);
       c.setAttribute('aria-pressed', String(on));
     });
-    el('start-info').textContent = selected.title + ' · ' + selected.lines[1] + ' / ' + selected.lines[2];
+    el('start-info').textContent = selected.title + ' · ' + selected.lines[1] + ' / ' + selected.lines[2] + ' · 首单保底 500';
     el('start-btn').disabled = false;
     el('start-btn').textContent = '以 ' + selected.name + ' 为基地开始 ▶';
   }
@@ -86,7 +87,8 @@
   // 首单结算后继续本局。此后推进时间、返回地图或接新订单都不会回退到首单教学。
   function factoryLesson(st) {
     var t = industry;
-    if (st.cities.indexOf(t.id) < 0) t.id = st.cities[0];
+    if (st.cities.indexOf(t.id) < 0) { t.id = st.cities[0]; t.type = null; }
+    if (!t.type) t.type = G.industry.recommend(t.id).type;
     if (!t.sale) {
       Object.keys(st.yards).some(function (id) {
         var receipts = st.yards[id].receipts;
@@ -102,8 +104,13 @@
       '已学会接单、调度、加工和销售。' + (st.freight.length ? '可在货场释放列车后继续接单。' : '可以继续接单或扩大生产。'),
       '完成教学，继续经营','#ledger',close);
     function enter() { el('open-yard').click(); }
+    var plan = G.industry.preview(t.id,t.type), c = N.facilities[plan.type];
+    if (!isFinite(plan.price) && !isFinite(G.industry.recommend(t.id).price)) {
+      return lesson(5,'首单已完成，附近缺少建厂原料',
+        name(t.id)+'暂时找不到完整的备料路线。可以保留本局继续接单，或重置后选推荐小站学习建厂。',
+        '结束教学，继续经营','#demand-board',close);
+    }
     if (!t.entered) {
-      var plan = G.industry.recommend(t.id), c = N.facilities[plan.type];
       var inputs = plan.inputs.map(function (a) { return N.cargo[a.cargo].name; }).join('和');
       return lesson(5,'首单交付，收入 ' + amount(t.delivery.gross-t.delivery.sales),
         '当日净利 ' + amount(t.delivery.total) + '。接着在' + name(t.id) + '把' + inputs + '加工成' +
@@ -112,7 +119,7 @@
     }
     var y = G.industry.yard(t.id), plants = y.buildings.filter(function (b) { return N.facilities[b.type].output; });
     var selling = Object.keys(y.bins).some(function (k) { return N.products[k] && y.bins[k]>0; });
-    var step = selling ? 8 : plants.length ? 7 : G.industry.recommend(t.id).missing.length ? 5 : 6;
+    var step = selling ? 8 : plants.length ? 7 : plan.missing.length ? 5 : 6;
     return lesson(step,'继续' + name(t.id) + '的工厂教学',selling ?
       '已有成品入库。到货场出售一件，就能看到第一笔加工收入。' :
       '跟着货场的提示备料、建厂。每日原料到齐后自动生产，卖出成品即可完成教学。',
@@ -120,9 +127,13 @@
   }
   function visitYard(id) {
     if (!industry || industry.sale || (industry.entered && id===industry.id)) return;
+    if (industry.id !== id) industry.type = null;
     industry.id = id;
     industry.entered = true;
     checkProgress(G.state);
+  }
+  function selectFactory(id,type) {
+    if (industry && industry.id === id && !industry.sale && N.facilities[type].output) industry.type = type;
   }
 
   // 教程只提出下一项操作。允许玩家直接用侧栏或快捷键操作。
@@ -142,9 +153,12 @@
       if (late) return lesson(2,'这趟赶不上交期',name(late.city) + '的' + N.cargo[late.cargo].name +
         '无法按期送达。可以先移出这单，再选其他需求。','移出这单','#draft-orders',
         function () { G.removeOrder(late.orders[0]); });
-      var notice = '装载 ' + e.units + '/' + e.cars + ' 节，' + e.km + ' km，单趟预计 +' + amount(e.profit) + '。';
-      if (st.extraLoad) notice += '可再装 ' + st.extraLoad.units + ' 节，拼单后预计 +' + amount(st.extraLoad.profit) + '。';
-      return lesson(3,e.stops.map(name).join(' → '),notice + '日末另扣维护费。','确认发车','#launch-btn',G.dispatch);
+      var notice = e.units + '/' + e.cars + ' 节 · ' + e.km + ' km · 单趟 +' + amount(e.profit) +
+        '，今日维护 '+amount(e.maintenance)+'。';
+      if (e.dayProfit !== undefined) notice += '预计今日净利 '+(e.dayProfit>0?'+':'') + amount(e.dayProfit) + '。';
+      else notice += '跨日交付，卸货时收款。';
+      if (st.extraLoad) notice += '拼单后单趟 +'+amount(st.extraLoad.profit)+'。';
+      return lesson(3,e.stops.map(name).join(' → '),notice,'确认发车','#launch-btn',G.dispatch);
     }
     if (st.trips.length && (!st.draft.orderIds.length || !st.fleet.some(G.available))) {
       var t = st.trips[0];
@@ -208,7 +222,7 @@
     }
     if (h.kind === 'ready' && !inDraft) {
       return lesson(2,'从' + name(h.source) + '运到' + destination,
-        orderText + '点需求就会自动配车。整单报酬 ' + amount(order.reward) + '，发车前可看费用。',
+        orderText + '点需求自动配车。整单报酬 ' + amount(order.reward) + (order.guaranteed?'（首单保底 500）':'')+'。',
         '接单 · ' + cargo + ' ×' + h.left,'#demand-board [data-order="' + order.id + '"]',
         function () { G.acceptOrder(order.id); });
     }
@@ -346,6 +360,6 @@
   }
 
   global.Tutorial = { init: init, start: start, close: close, resetToStart: resetToStart,
-    visitYard:visitYard, get industry() { return industry; } };
+    visitYard:visitYard, selectFactory:selectFactory, get industry() { return industry; } };
   init();
 })(window);

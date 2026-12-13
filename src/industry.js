@@ -22,6 +22,15 @@
   };
   N.products = products;
   N.facilities = catalog;
+  var basics = ['furnace','mill','loom'];
+  function localPrice(k) { return Math.floor(products[k].price * 0.8); }
+  N.starterFactory = function (home,source,freight,maintenance) {
+    return basics.some(function (type) {
+      var c = catalog[type], inputs = Object.keys(c.inputs);
+      return inputs.every(function (k) { return k === home || k === source; }) &&
+        localPrice(c.output) > maintenance + (inputs.indexOf(source) < 0 ? 0 : freight);
+    });
+  };
   function good(id) {
     if (Object.prototype.hasOwnProperty.call(products,id)) return products[id];
     if (Object.prototype.hasOwnProperty.call(N.cargo,id)) return N.cargo[id];
@@ -45,7 +54,7 @@
       st.industryLog.unshift({id:id,day:st.day,msg:msg});
       if (st.industryLog.length > 100) st.industryLog.pop();
     }
-    function empty() { return {bins:{},buildings:[],spent:0,output:{},sales:0,receipts:{},handled:0,unloaded:[],shipped:[]}; }
+    function empty() { return {bins:{},reserves:{},buildings:[],spent:0,output:{},sales:0,receipts:{},handled:0,unloaded:[],shipped:[]}; }
     function yard(id) { return st.yards[id] || empty(); }
     function ensure(id) { return st.yards[id] || (st.yards[id] = empty()); }
     function update(id,msg) {
@@ -149,6 +158,14 @@
       if (needs.length) return '缺'+needs.join('、');
       return capacity(id).free + used < 1 ? '成品仓已满' : '';
     }
+    function setReserve(id,k,keep) {
+      if (!active() || !owned(id) || !Object.prototype.hasOwnProperty.call(products,k)) return fail('请选择我方站点和成品');
+      if (keep !== null && keep !== 0 && (!positive(keep) || keep > capacity(id).total)) return fail('保留数量须为仓容以内的整数');
+      var reserves = ensure(id).reserves;
+      if (keep === null) delete reserves[k];
+      else reserves[k] = keep;
+      return update(id,products[k].name + (keep === null ? '改为手动出售' : '每日保留 '+keep+' 件，超出部分自动出售'));
+    }
     function produce() {
       Object.keys(st.yards).forEach(function (id) {
         if (!owned(id)) return;
@@ -164,10 +181,17 @@
           }
           if (b.last) log(id,c.name+'产出 '+good(c.output).name+' ×'+b.last);
         });
+        // 上游制品先供全部下游工厂使用。在途和外销班列已锁定的货物不在 bins 内。
+        Object.keys(y.reserves).forEach(function (k) {
+          var n = (y.bins[k] || 0) - y.reserves[k];
+          if (n > 0) {
+            take(id,k,n);
+            credit(id,k,n,localPrice(k),null);
+          }
+        });
       });
     }
-        // 只读的配方预览。分别判断当前库存、后续货源、在途与班列，避免把无关线路当作补给。
-    function localPrice(k) { return Math.floor(products[k].price * 0.8); }
+    // 只读的配方预览。分别判断当前库存、后续货源、在途与班列，避免把无关线路当作补给。
     function inputPlan(id,k,need,cap) {
       var item = {cargo:k,need:need,have:quantity(id,k),transit:cap.transit[k] || 0};
       var local = G.station(id);
@@ -212,11 +236,41 @@
       return {type:type,inputs:inputs,missing:missing,price:price,config:config,
         trip:loads.length ? validate(config) : null,local:localPrice(c.output),market:products[c.output].price};
     }
-    // 首厂优先选现有货源，比较还需投资的站点、车费与厂房。高级配方由玩家自行选择。
+    // 假设新厂每天在本站卖出一件。按实际装货顺序估算往返，多个货源共用的站只算一次。
+    function outlook(id,p) {
+      var stops = [], extra = [], unknown = false;
+      p.inputs.forEach(function (item) {
+        if (item.native) return;
+        var from = item.from;
+        if (item.path) {
+          item.path.path.slice(1).forEach(function (s) { if (extra.indexOf(s) < 0) extra.push(s); });
+          from = item.path.id;
+        }
+        if (!from) unknown = true;
+        else stops.push(from);
+      });
+      if (unknown) return null;
+      var cost = 0;
+      if (stops.length) {
+        var route = N.rail.route(stops.concat(id,stops[0]));
+        if (!route) return null;
+        cost = rules.cost(route.km);
+      }
+      var daily = G.maintenance(extra.length,stops.length && !st.fleet.length ? 1 : 0);
+      return {stations:extra.length,freight:cost,maintenance:daily,net:p.local-cost-daily};
+    }
+    // 优先能盈利、少扩张的基础配方。复杂工厂由玩家自己选择。
     function recommend(id) {
-      return ['furnace','mill','loom'].map(function (type) { return preview(id,type); }).sort(function (a,b) {
+      return basics.map(function (type) {
+        var p = preview(id,type);
+        p.outlook = outlook(id,p);
+        return p;
+      }).sort(function (a,b) {
         function score(p) { return p.price + catalog[p.type].cost + (p.trip && p.trip.ok ? p.trip.cost : 0); }
-        return Number(!isFinite(a.price))-Number(!isFinite(b.price)) || a.missing.length-b.missing.length ||
+        function rank(p) { return !isFinite(p.price) ? 3 : !p.outlook ? 1 : p.outlook.net > 0 ? 0 : 2; }
+        return rank(a)-rank(b) ||
+          (a.outlook && b.outlook && a.outlook.stations-b.outlook.stations) ||
+          a.missing.length-b.missing.length ||
           Number(b.inputs.some(function (x) { return x.native; })) - Number(a.inputs.some(function (x) { return x.native; })) ||
           a.config.loads.length-b.config.loads.length ||
           score(a)-score(b);
@@ -236,6 +290,57 @@
       take(id,k,n);
       credit(id,k,n,localPrice(k),null); rules.emit();
       return {ok:true,message:'已售出'+good(k).name+' ×'+n+'，资金 +'+n*localPrice(k)};
+    }
+    function missingSpace(f) {
+      if (f.sale) return 0;
+      var cap = capacity(f.to);
+      if (f.mode === 'refill') {
+        var k = f.loads[0].cargo, held = quantity(f.to,k) + (cap.transit[k] || 0);
+        return !cap.free && held < (f.replenishing ? f.target : f.low) ? 1 : 0;
+      }
+      return Math.max(0,f.loads.reduce(function (n,l) { return n+l.units; },0)-cap.free);
+    }
+    function refreshStorage() {
+      st.freight.forEach(function (f) {
+        if (f.storageBlock && !f.paused && !missingSpace(f)) {
+          f.blocked = f.storageBlock = false;
+          f.status = '仓位已腾出 · 待发车';
+        }
+      });
+    }
+    // 按当前库存检查下一趟。已送达的日班要等日末加工后再检查。
+    function attention(only) {
+      var other = null;
+      for (var i=0;i<st.freight.length;i++) {
+        var f = st.freight[i];
+        if ((only && f.to!==only) || f.paused || G.fleetById(f.trainId).status !== 'idle') continue;
+        var lost = [f.to].concat(f.loads.map(function (l) { return l.from; }));
+        if (f.outlet) lost.push(f.outlet.to);
+        lost = lost.filter(function (s) { return !owned(s); })[0];
+        if (lost) return {lost:lost};
+        if (f.mode==='loop' && f.lastRunDay===st.day) continue;
+        var space = missingSpace(f);
+        if (space>0) return {line:f,tab:'stock',space:space};
+        if (f.blocked && !other) other={line:f,tab:'lines',reason:f.status};
+      }
+      if (only || other) return other;
+      var plant = Object.keys(st.lost).filter(function (s) { return yard(s).buildings.length; })[0];
+      if (plant) return {lost:plant};
+      if (st.ledger && st.ledger.total<0 && !st.trips.length) {
+        var ids = Object.keys(st.yards);
+        for (var j=0;j<ids.length;j++) {
+          var id = ids[j], y = yard(id);
+          if (!owned(id)) continue;
+          var product = Object.keys(products).filter(function (k) {
+            return y.bins[k]>0 && y.reserves[k]===undefined &&
+              !st.freight.some(function (line) {
+                return !line.paused && !line.hold && line.to===id && line.outlet && line.outlet.cargo===k;
+              });
+          })[0];
+          if (product) return {station:id,product:product,amount:y.bins[product]*localPrice(product)};
+        }
+      }
+      return null;
     }
     function validate(config) {
       if (!config || !owned(config.to) || !N.rail) return fail('请选择已开通的我方收货站');
@@ -298,7 +403,7 @@
         G.fleetById(f.trainId).lineId = null;
         st.freight.splice(st.freight.indexOf(f),1);
       } else if (action === 'toggle') {
-        f.paused = !f.paused; f.blocked = false;
+        f.paused = !f.paused; f.blocked = f.storageBlock = false;
         f.status = f.paused ? '已暂停' : '待发车';
         if (!f.paused) { rules.beginDay(); runLines(); }
       } else return fail('未知指令');
@@ -318,7 +423,7 @@
           if (held >= f.target) f.replenishing = false;
           if (!f.replenishing) { f.stocked = true; return '库存充足 · 低于 '+f.low+' 补货'; }
           n = Math.min(n,f.target-held,quantity(l.from,k),cap.free);
-          if (!cap.free) return '仓库已满';
+          if (!cap.free) { f.storageBlock = true; return '仓库已满'; }
         }
         var key = l.from+'/'+k;
         add(stock,key,n);
@@ -327,7 +432,10 @@
         load.push({from:l.from,city:to,cargo:k,units:n,pickup:index,dropIndex:drop,sale:f.sale});
         add(handling,l.from,n); total += n;
       }
-      if (!f.sale && total > cap.free) return '仓容不足 · 还需 '+(total-cap.free)+' 格';
+      if (!f.sale && total > cap.free) {
+        f.storageBlock = true;
+        return '仓容不足 · 还需 '+(total-cap.free)+' 格';
+      }
       add(handling,to,total);
       // 续运只装发车时已有的成品。新加工的产品留到下一班，不能预支。
       var out = !f.hold && f.outlet;
@@ -374,7 +482,7 @@
         if (f.mode === 'loop' && f.lastRunDay === st.day) return;
         if (!f.paused && G.fleetById(f.trainId).status === 'idle') {
           var before = f.runs;
-          f.stocked = false;
+          f.stocked = false; f.storageBlock = false;
           f.status = dispatch(f);
           f.blocked = f.runs === before && !f.stocked;
         }
@@ -400,7 +508,8 @@
       },0);
     }
     return {yard:yard,quantity:quantity,capacity:capacity,rate:rate,shortage:shortage,placement:placement,build:build,
-      preview:preview,recommend:recommend,localPrice:localPrice,
+      preview:preview,recommend:recommend,localPrice:localPrice,outlook:outlook,attention:attention,setReserve:setReserve,
+      refreshStorage:refreshStorage,
       manage:manage,sell:sell,validate:validate,createLine:createLine,manageLine:manageLine,worth:worth,
       beginDay:beginDay,runLines:runLines,unload:unload,returned:returned,produce:produce};
   };

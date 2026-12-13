@@ -94,6 +94,23 @@
       return {stage:'fix',step:2,title:'先接通货源',hint:orderInfo(order).note,
         actionId:'focus-action',targetSel:'#supply-guide',actionText:'看建站路线',tone:'normal'};
     }
+    var alert = !st.draft.orderIds.length && G.industry.attention();
+    if (alert && alert.lost) {
+      return {stage:'buyCity',step:3,title:G.station(alert.lost).name+' 已被买断',
+        hint:'赎回站点可恢复生产和运输',actionId:'focus-action',actionText:'查看赎回',
+        targetSel:'#city-shop [data-city="'+alert.lost+'"]',tone:'warn'};
+    }
+    if (alert && alert.product) {
+      return {stage:'lines',step:3,title:'昨日净利 '+fmt(st.ledger.total),
+        hint:G.station(alert.station).name+'的'+N.products[alert.product].name+'可售 '+num(alert.amount),
+        yardId:alert.station,yardTab:'stock',actionId:'focus-action',actionText:'管理库存',tone:'warn'};
+    }
+    if (alert) {
+      var f = alert.line, station = G.station(f.to).name;
+      return {stage:'lines',step:3,title:f.id+' · '+station+(alert.space?' 缺 '+alert.space+' 格仓位':' 未发车'),
+        hint:alert.space?'出售成品、调走库存或扩建仓库':alert.reason, tone:'warn',
+        yardId:f.to, yardTab:alert.tab, actionId:'focus-action', actionText:alert.space?'整理仓库':'检查班列'};
+    }
     if (st.lines.some(function (l) { return l.waiting; }) && !st.trips.length && !st.draft.orderIds.length) {
       return {stage:'lines',step:3,title:'固定线路待接单',hint:'选择下一单继续跑，或解散线路释放列车',
         actionId:'focus-action',actionText:'查看线路',targetSel:'#service-list',tone:'normal'};
@@ -171,6 +188,13 @@
     var main = el(task.actionId);
     if (main) { main.classList.remove('btn-soft', 'mini'); main.classList.add('primary'); }
     var fa = el('focus-action');
+    if (task.yardId) {
+      fa.dataset.openYard = task.yardId;
+      fa.dataset.yardTab = task.yardTab;
+    } else {
+      delete fa.dataset.openYard;
+      delete fa.dataset.yardTab;
+    }
     fa.style.display = task.actionId === 'focus-action' ? '' : 'none';
     fa.textContent = task.actionText || '去处理 ↑';
   }
@@ -539,6 +563,10 @@
       : '✕ ' + e.reason;
     var tone = e.valid ? 'ok' : useLine || !d.orderIds.length || st.suggestion ? 'pending' : 'bad';
     var html = '<div class="est-verdict ' + tone + '">' + esc(verdict) + '</div>' +
+      (e.valid ? '<div class="est-day">'+(e.dayProfit === undefined ? '跨日交付，收入按卸货日入账' :
+        '预计今日净利 <b class="'+(e.dayProfit<0?'neg':'pos')+'">'+fmt(e.dayProfit)+'</b>'+
+        (e.dayProfit<0?' · 保本还差 '+num(-e.dayProfit):''))+
+        '<div class="dim">今日维护 −'+num(e.maintenance)+(e.dayProfit === undefined?'':' · 仅含已入账收支和本趟')+'</div></div>' : '') +
       '<button class="est-toggle" id="est-toggle">明细 ' + (estDetailOpen ? '⌃' : '⌄') + '</button>' +
       '<div class="est-detail' + (estDetailOpen ? '' : ' hidden') + '" id="est-detail">';
     if (e.stops.length) {
@@ -550,7 +578,7 @@
         '<div class="dim">' + e.schedule.kmh + ' km/h · 行驶 ' + Math.ceil(e.schedule.travel) +
         ' 分 · 装卸 ' + e.schedule.dwell + ' 分 · 排队 ' + Math.ceil(e.schedule.wait) + ' 分</div>';
       html += '<div class="line"><span>交付收入 / 发车成本</span><b>' + num(e.revenue) + ' / ' + num(e.cost) + '</b></div>';
-      html += '<div class="line profit"><span>预计净收益</span><b class="' + (e.profit >= 0 ? 'pos' : 'neg') + '">' + fmt(e.profit) + '</b></div>';
+      html += '<div class="line profit"><span>单趟利润（未扣维护）</span><b class="' + (e.profit >= 0 ? 'pos' : 'neg') + '">' + fmt(e.profit) + '</b></div>';
     } else html += '<div class="dim">接单后在此预览装载与收益</div>';
     html += '</div>';
     if (e.route) {
@@ -630,17 +658,19 @@
         '</span></div>' + tierBar(c.tier) + tierBadge(c.tier) + tradeButton(c) + '</div>';
     }).join('') : '<span class="empty">暂无线路相邻的可购买站点</span>';
 
-    // 购买车辆页只显示一个车型列表；当前车型行可购入，换代留给列车详情页
+    // 购车增加车辆数。换代一次作用于全队，在途车辆返站后切换。
     var f = G.facilityList().filter(function (x) { return x.key === 'locomotive'; })[0];
     var ti = G.trainIndex(st.train), price = f ? f.price : 0;
     el('train-buy-list').innerHTML = N.trains.map(function (t, i) {
-      var cur = i === ti, can = !st.finished && cur && st.cash >= price;
+      var cur = i === ti, reason = i > ti ? G.upgradeReason(t.id) : '';
+      var action = cur ? '<button class="buy" data-locomotive="1"' +
+        (st.finished || st.cash < price ? ' disabled' : '')+'>购入 '+num(price)+'</button>' :
+        i < ti ? '<span class="dim">已淘汰</span>' :
+        '<button class="buy" data-upgrade-train="'+t.id+'"'+(reason?' disabled':'')+'>换代 '+num(t.price)+'</button>';
       return '<div class="shop-item">' + trainIcon(t.id) + '<div class="name">' + esc(t.name) +
-        '<span class="sub">' + t.haul + ' 节 / 列 · ' + t.kmh + ' km/h' +
-        (cur ? ' · 当前车型' : ' · 换代在列车详情中进行') + '</span></div>' +
-        '<button class="buy" data-locomotive="1"' + (can ? '' : ' disabled') + '>' +
-        (cur ? num(price) : '—') + '</button></div>';
-    }).join('');
+        (cur?' · 现役':'')+'<span class="sub">' + t.haul + ' 节 · ' + t.kmh + ' km/h · 维护 '+G.trainMaintenance(t.id)+'/天</span>'+
+        (reason?'<span class="sub upgrade-lock">'+reason+'</span>':'')+'</div>'+action+'</div>';
+    }).join('') + (ti < N.trains.length-1 ? '<div class="dim">换代全队生效，在途列车返站后切换。</div>' : '');
   }
 
   function renderGuide(st,e) {
@@ -1138,6 +1168,8 @@
       showStationCard(id,true);
     };
     el('train-buy-list').onclick = function (e) {
+      var upgrade = e.target.closest('[data-upgrade-train]');
+      if (upgrade) return G.buyTrain(upgrade.dataset.upgradeTrain);
       var b = e.target.closest('[data-locomotive]');
       if (b) G.buyFacility('locomotive');
     };

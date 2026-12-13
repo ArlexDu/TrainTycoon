@@ -60,7 +60,7 @@ main{flex:1;display:flex;min-height:0}
 .sw.hub{width:8px;height:8px;background:var(--accent)}
 .sw.train{width:8px;height:8px;background:var(--ink)}
 .map-hint{position:absolute;bottom:14px;left:16px;font-size:11px;color:var(--dim);background:rgba(13,21,34,.85);padding:5px 9px;border:1px solid var(--line)}
-.map-tools{position:absolute;right:16px;bottom:14px;display:flex;align-items:center;gap:5px;background:rgba(13,21,34,.9);border:1px solid var(--line);padding:5px}
+.map-tools{position:absolute;right:16px;bottom:36px;display:flex;align-items:center;gap:5px;background:rgba(13,21,34,.9);border:1px solid var(--line);padding:5px}
 .map-tools .mini{padding:3px 9px;font-size:14px;min-width:28px}
 .map-tools .dim{margin-left:4px;min-width:38px;text-align:right}
 .toast{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);padding:10px 16px;background:var(--panel);border:2px solid var(--accent);box-shadow:var(--shadow);font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:70%;text-align:center}
@@ -125,6 +125,9 @@ input[type=range]{width:100%;margin:0 0 12px;accent-color:var(--accent);height:1
 .shop-item .buy{background:var(--accent);border:1px solid #ffd07a;color:#1a1206;font-size:10px;padding:4px 7px;white-space:nowrap;font-weight:bold}
 .shop-item .buy:disabled{background:var(--bg2);border-color:var(--line);color:var(--dim);cursor:not-allowed}
 .shop-item.owned{border-color:var(--accent2)}
+#train-buy-list .name{white-space:normal;line-height:1.5}
+#train-buy-list .upgrade-lock{color:var(--accent)}
+.est-day{line-height:1.65;margin:6px 0;padding:5px 7px;border-left:2px solid var(--line);background:var(--bg)}
 .shop-item.owned .buy{background:transparent;border-color:var(--accent2);color:var(--accent2)}
 .shop-item .del{background:none;border:none;color:var(--red);font-size:13px;padding:0 3px}
 /* 城市等级：紫系专用通道，2px 竖条 + 中文方块徽章，静态信息标记 */

@@ -125,6 +125,12 @@
 .yd-path,.yd-paid{background:var(--bg);padding:8px 10px;font-size:12px;line-height:1.75}
 .yd-path{color:var(--ink)}
 .yd-paid{color:#7ddbc4;border-left:3px solid var(--accent2)}
+.yd-economy{border-left:3px solid var(--accent2);background:var(--bg);padding:7px 10px;line-height:1.65}
+.yd-economy b{color:var(--accent2)}
+.yd-economy.loss{border-color:var(--red)}
+.yd-economy.loss b{color:var(--red)}
+.yd-economy small{display:block}
+.yd-policy{border-top:1px solid var(--line);padding-top:9px;margin-top:10px}
 .yd-teach .yd-actions{margin-top:12px}
 .yd-teach .yd-gold{flex:1}
 #yd-flow:not(.hidden){display:flex;align-items:center;justify-content:space-evenly;width:min(95%,820px);align-self:center;background:var(--bg2);border:1px solid var(--line);padding:10px 8px;gap:6px}
