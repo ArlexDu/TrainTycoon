@@ -1188,7 +1188,7 @@
     // 浏览器仅提供经过的秒数。暂停、切后台和重置都不累积补跑时间。
     var last = null, lastUI = 0;
     function frame(time) {
-      if (!document.hidden && last !== null && G.state && G.state.running) {
+      if (!document.hidden && !global.ZaohuaPaused && last !== null && G.state && G.state.running) {
         G.tick(Math.min(0.25,(time-last)/1000));
       }
       last = document.hidden ? null : time;

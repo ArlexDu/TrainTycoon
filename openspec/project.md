@@ -10,6 +10,8 @@
 - 数据：`data/network.js`（`window.NETWORK`）、`data/national/index.json`、`data/national/network.json`。
 
 ## Global Singletons & Load Order
+造化平台先加载 `vendor/zaohua-platform-sdk.js` 和 `src/platform.js`，上报加载状态并注册暂停与恢复回调。平台暂停期间，`UI` 停止调用 `Game.tick`。恢复后沿用玩家原先的运行状态。本机 Chrome 可独立运行，造化上传包和验证记录保留在本地。
+
 `NETWORK` → `src/rail.js`、`src/territory.js`、`src/operations.js`、`src/industry.js`、`src/timetable.js`（挂载到 `NETWORK`）→ `Game`（`src/game.js`，经营核心 + `onChange/emit` 观察者）→ `GameMap`（`src/map.js`）→ `UI`（`src/ui.js`）→ `Tutorial`（`src/tutorial.js`）。
 `src/voxel-yard.js` 和 `src/yard.js` 在教学模块之后加载。货场、`UI.renderAll` 和 `Tutorial.checkProgress` 订阅 `Game.onChange`；状态在 `Game.init(base)` 后才创建。
 

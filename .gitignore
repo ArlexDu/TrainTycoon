@@ -7,3 +7,6 @@
 node_modules/
 .DS_Store
 Thumbs.db
+dist/
+# 造化按请求生成的候选图，选用的正式封面归入 assets/art/
+/assets/generated/covers/
