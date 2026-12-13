@@ -6,6 +6,18 @@ for (const file of ['data/network','src/rail','src/territory','src/operations','
   await import('../'+file+'.js');
 }
 const G = window.Game, N = window.NETWORK;
+
+// 从游戏目录表逐项校验，避免增加货种、设施或车型后界面出现破图。
+function checkIcon(path, width, height) {
+  const png = readFileSync(new URL('../assets/art/'+path+'.png',import.meta.url));
+  assert.equal(png.toString('hex',0,8),'89504e470d0a1a0a',path);
+  assert.deepEqual([png.readUInt32BE(16),png.readUInt32BE(20),png[25]],[width,height,6],path);
+}
+for (const k of [...Object.keys(N.cargo),...Object.keys(N.products),'coin']) checkIcon('icons/'+k,64,64);
+checkIcon('icons/locomotive',128,128);
+for (const k of Object.keys(N.facilities)) checkIcon('icons/'+k,96,96);
+for (const t of N.trains) checkIcon('trains/'+t.id+'-engine',160,96);
+
 const read = file => JSON.parse(readFileSync(new URL('../data/national/'+file,import.meta.url)));
 N.registerNational(read('index.json'), read('network.json'));
 const id = name => N.real.find(s=>s.name===name).id;

@@ -13,17 +13,17 @@
 
 ### 货种图标 `assets/art/icons/`
 
-6 张 64×64 RGBA 透明底体素图标：`coal.png`、`ore.png`、`cotton.png`、`grain.png`、`electronics.png`，另 `crate.png` 为通用货箱（备用 / 插图）。
+五种原材料和五种成品各使用一张 64×64 RGBA 透明底体素图标，文件名与 `NETWORK.cargo`、`NETWORK.products` 的 ID 一致。另有通用货箱 `crate.png`、金币 `coin.png` 和九张按设施 ID 命名的 96×96 图标。
 
 - 三色取自 `src/map.js` 的 `CARGO_VOX`，与地图上逐节车厢的货物方块同源；8×8 网格（每格 8px）、2px 亮边（上/左）+ 暗边（下/右）、无水印。
-- 唯一接入点是 `src/ui.js` 的 `cargoIcon()`。目前 `coal` → `coal.png`、其余 4 种 → `crate.png`；改成 `id + '.png'` 即可让 5 种货各用各的图。
+- 订单、车厢和货场通过 `src/ui.js` 的 `UI.cargoIcon(id)` 取图。成品、设施、金币、独立车头和标题标识 `locomotive.png` 由 `node scripts/generate-voxel-icons.mjs` 生成，加 `--check` 只校验。
 - 尺寸覆盖在 `style.css` 的 `.cargo-icon`（18px）、`.chip`（14px）、`.shop-item .sub`（12px），配合 `image-rendering:pixelated`。
 
 ### 列车图 `assets/art/trains/`
 
 6 张 1024×1024 正投影体素图：`{diesel,electric,emu}-{top,side}.png`。
 
-- `*-side.png` 已被 `src/ui.js` 的 `trainIcon()` 引用（26×20，节拍条 22×16）；`*-top.png` 目前未被引用，适合换代卡片 / 教程的 120×120 编组示意，不要塞进 20px 列表图标。
+- `src/ui.js` 的 `trainIcon()` 使用另三张紧凑车头 `*-engine.png`，列表 32×20、编组 40×24。保留原始侧视图和俯视图供大尺寸示意使用，不要把带车厢的整图缩进列表。
 - 配色对齐 `data/network.js` 的 `TRAINS`（`#e8a33d` / `#7fa9d8` / `#f2e6c9`），编组数对齐 `haul` 4/5/6。
 
 ### 外部素材库

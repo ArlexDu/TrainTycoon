@@ -1,7 +1,6 @@
 /* 货场的平面操作界面与可旋转积木。 */
 #yard-demo,#open-yard{color:var(--accent);border-color:#9b713a}
 #yard-demo:disabled{opacity:.45}
-.yard-cube{display:inline-block;width:13px;height:13px;vertical-align:-2px;margin-right:5px;box-shadow:inset 2px 2px #ffffff70,inset -3px -3px #0004,1px 1px #060e18}
 #yard{position:fixed;inset:0;z-index:150;background:var(--bg);display:flex;flex-direction:column;line-height:1.55}
 #yard.hidden{display:none}
 #yard button,#yard select{color:var(--ink);background:var(--bg2);border:1px solid #3b5673;padding:7px 10px;font:inherit;font-size:12px;font-weight:bold;box-shadow:2px 2px #0b1422;cursor:pointer}
@@ -20,7 +19,7 @@
 #yd-head strong{color:var(--accent);font-size:17px}
 #yd-head select{font-size:14px;max-width:25vw}
 .yd-money{color:var(--accent);font-size:19px;font-weight:bold;margin-left:auto}
-.yd-money:before{content:'资金 ';color:#9fb6cd;font-size:12px}
+.yd-money:before{content:'资金 ';color:#9fb6cd;font-size:12px;background:url(assets/art/icons/coin.png) left center/16px no-repeat;image-rendering:pixelated;padding-left:22px}
 .yd-main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) clamp(360px,28vw,430px)}
 .yd-yard,.yd-panel{display:flex;flex-direction:column;min-height:0;min-width:0}
 .yd-yard{background:#101f31}
@@ -49,7 +48,22 @@
 .yd-row+.yd-card,.yd-note+.yd-card{margin-top:12px}
 .yd-card.chosen{border-color:#b48245}
 .yd-card.chosen>b,.yd-status{color:var(--accent)}
-.yd-unit{display:inline-block;color:var(--ink);white-space:nowrap}
+.yd-unit,.yd-facility{display:inline-flex;align-items:center;vertical-align:middle;gap:5px;color:var(--ink);white-space:nowrap}
+.yd-unit .cargo-icon{width:20px;height:20px;background:none;border:none}
+.yd-icon{width:24px;height:24px;image-rendering:pixelated;flex:none}
+.yd-factories{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;margin-bottom:10px}
+#yard .yd-factories button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 0 4px;background:var(--bg);border-bottom-width:3px;color:#b3cadb;box-shadow:none}
+#yard .yd-factories button[aria-pressed="true"]{color:#ffca68;background:#2f2818;border-color:var(--accent)}
+#yard .yd-factories button:hover{color:var(--ink);border-color:var(--accent)}
+.yd-storage{min-width:142px;text-align:center}
+.yd-meter{display:flex;width:100%;height:10px;background:var(--line);mask:repeating-linear-gradient(to right,#000 0 calc(100% / var(--segments) - 2px),transparent 0 calc(100% / var(--segments)))}
+.yd-used{background:var(--accent2)}
+.yd-pending{background:var(--accent)}
+.yd-capacity{display:flex;justify-content:space-between;font-size:12px;color:#b3cadb;margin:5px 0 14px;gap:4px;flex-wrap:wrap}
+.yd-capacity span:first-child{color:#75dac4}
+.yd-capacity span:nth-child(2){color:var(--accent)}
+.yd-storage .yd-meter{height:6px;margin-top:3px}
+#yd-side .load-preview{margin-top:6px}
 .yd-note{font-size:12px;color:#aec1d6;line-height:1.75;margin:7px 0}
 .yd-event{font-size:12px;padding:6px 0;border-bottom:1px solid var(--line)}
 #yd-alert:not(:empty){position:absolute;left:50%;top:76px;transform:translateX(-50%);color:var(--ink);background:var(--bg);border:2px solid var(--accent2);padding:10px 16px;box-shadow:var(--shadow);pointer-events:none;z-index:3}
@@ -124,7 +138,8 @@
   #yd-flow:not(.hidden){font-size:11px;gap:4px}
   #yd-flow .yd-inputs{gap:6px}
   #yd-flow em{font-size:12px}
-  #yd-flow .yard-cube{display:none}
+  #yd-flow .yd-icon,#yd-flow .cargo-icon{width:16px;height:16px}
+  #yd-flow .yd-unit,#yd-flow .yd-facility{gap:3px}
   .tut-line{gap:6px}
 }
 @media(max-width:760px),(max-height:600px){

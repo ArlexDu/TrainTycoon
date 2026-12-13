@@ -44,14 +44,13 @@
     return n <= 0 ? '今日到期' : '剩 ' + n + ' 日';
   }
   function cargoIcon(id) {
-    if (N.products[id]) return '<span class="yard-cube" style="background:' + N.products[id].color + '" title="' + N.products[id].name + '"></span>';
-    var c = N.cargo[id];
+    var c = N.cargo[id] || N.products[id];
     if (!c) return '';
     return '<img class="cargo-icon" src="assets/art/icons/' + id + '.png' +
-      '" alt="' + esc(c.short) + '" title="' + esc(c.name) + '" style="border-color:' + c.color + '">';
+      '" alt="' + esc(c.short || c.name) + '" title="' + esc(c.name) + '" style="border-color:' + c.color + '">';
   }
   function trainIcon(id) {
-    return '<img class="train-icon" src="assets/art/trains/' + id + '-side.png" alt="列车" title="列车">';
+    return '<img class="train-icon" src="assets/art/trains/' + id + '-engine.png" alt="" title="' + esc(G.train(id).name) + '">';
   }
   function cashFloat(delta) {
     var c = el('cash-float');
@@ -284,13 +283,13 @@
     y.buildings.forEach(function (b) {
       var c = N.facilities[b.type];
       if (!c.output) return;
-      labels.push(c.name + ' · ' + (b.paused ? '停产' : b.last ? '昨日产出 ' + b.last + ' 件' : G.industry.shortage(id,b) || '待加工'));
+      labels.push(esc(c.name + ' · ' + (b.paused ? '停产' : b.last ? '昨日产出 ' + b.last + ' 件' : G.industry.shortage(id,b) || '待加工')));
     });
     var products = Object.keys(y.bins).filter(function (k) { return N.products[k] && y.bins[k]; });
     if (products.length) labels.push('可出售 · ' + products.map(function (k) {
-      return N.products[k].name + ' ×' + y.bins[k];
+      return cargoIcon(k) + esc(N.products[k].name) + ' ×' + y.bins[k];
     }).join('、'));
-    return labels.length ? '<div class="sc-label">' + esc(labels.join(' / ')) + '</div>' : '';
+    return labels.length ? '<div class="sc-label">' + labels.join(' / ') + '</div>' : '';
   }
   function renderCard() {
     if (!selectedCity) return;
@@ -525,7 +524,7 @@
       return '<button data-loco="' + t.id + '" class="' + (d.trainId === t.id ? 'on' : '') + '"' +
         (idle ? '' : ' disabled') + '>' + trainIcon(st.train) + esc(t.name) + (idle ? '' : t.lineId ? ' · ' + t.lineId : ' 在途') + '</button>';
     }).join('');
-    el('load-list').innerHTML = e.load.length ? e.load.map(function (l) {
+    el('load-list').innerHTML = e.load.length ? loadPreview(e.load) + e.load.map(function (l) {
       var o = G.demandById(l.orders[0]);
       return '<div class="load-item">' + cargoIcon(l.cargo) +
         '<span>×' + l.units + ' · ' + esc(G.station(l.from).name) + ' → ' +
@@ -828,17 +827,38 @@
     var at = G.station(t.stops[tl.index]).name;
     var stage = {waiting:'等站台',loading:'装货',unloading:'卸货',moving:tl.returning ? '空车返站' : '开往',done:'到达'}[tl.phase];
     var left = Math.max(0,t.route.stopKm[tl.index]-t.progress*t.route.km);
-    return { remaining:tl.remaining,left:left.toFixed(1),kmh:tl.phase === 'moving' ? t.schedule.kmh : 0,cargoByCar:cars, byCargo:byCargo, stage:stage, at:at,
-      loaded:cars.length, progress:tl.progress, overall:tl.overall };
+    return { remaining:tl.remaining,left:left.toFixed(1),kmh:tl.phase === 'moving' ? t.schedule.kmh : 0, byCargo:byCargo, stage:stage, at:at };
   }
-  function carsHtml(s, haul) {
+  function carsHtml(cargo, haul) {
     var out = '';
     for (var k = 0; k < haul; k++) {
-      var c = s.cargoByCar[k];
-      out += '<span class="car' + (c ? '' : ' empty') + '" title="' +
-        (c ? esc((N.cargo[c] || N.products[c]).name) + ' ×1' : '空车厢') + '">' + (c ? cargoIcon(c) : '') + '</span>';
+      var c = cargo[k], label = c ? esc((N.cargo[c] || N.products[c]).name) + ' ×1' : '空车厢';
+      out += '<span class="car' + (c ? '' : ' empty') + '" role="img" aria-label="' + label +
+        '" title="' + label + '">' + (c ? cargoIcon(c) : '') + '</span>';
     }
-    return out + '<b class="car-count">' + s.loaded + '/' + haul + '</b>';
+    return out + '<b class="car-count">' + cargo.length + '/' + haul + '</b>';
+  }
+  function consist(model, cargo, haul) {
+    return '<span class="consist">' + trainIcon(model) + '<span class="cars" data-load="' + cargo.join(',') + '">' +
+      carsHtml(cargo,haul) + '</span></span>';
+  }
+  // 计划只展示去程编组。在途和返程逐节取时刻表的实际装卸结果。
+  function loadPreview(loads, trip) {
+    if (trip) {
+      return '<div class="load-preview" id="yard-load-' + trip.id + '"><span>当前装载</span>' +
+        consist(trip.schedule.model,G.tripTimeline(trip).cars,trip.schedule.haul) + '</div>';
+    }
+    var cargo = [], model = G.state.train;
+    loads.forEach(function (l) {
+      for (var i=0; i<l.units; i++) cargo.push(l.cargo);
+    });
+    return '<div class="load-preview"><span>计划装载</span>' + consist(model,cargo,G.train(model).haul) + '</div>';
+  }
+  function updateCars(row, cargo, haul) {
+    var cars = row.querySelector('.cars'), key = cargo.join(',');
+    if (cars.getAttribute('data-load') === key) return;
+    cars.innerHTML = carsHtml(cargo,haul);
+    cars.setAttribute('data-load',key);
   }
   function stateHtml(s) {
     var cls = s.stage === '装货' ? 'loading' : (s.stage === '卸货' ? 'unloading' : '');
@@ -868,10 +888,10 @@
     el('timeline-rows').innerHTML = st.trips.length ? st.trips.map(function (t) {
       var loco = G.fleetById(t.trainId), tl = G.tripTimeline(t), pct = Math.floor(tl.overall * 100);
       var s = tripStage(t, tl), haul = t.schedule.haul;
-      return '<div class="tr" data-trip="' + t.id + '" title="' + stationNames(t.stops) + '">' + trainIcon(t.schedule.model) +
+      return '<div class="tr" data-trip="' + t.id + '" title="' + stationNames(t.stops) + '">' +
         '<div class="lbl">' + esc((loco ? loco.name : t.id) + (t.lineId ? ' · '+t.lineId : '')) +
         '<div>' + (t.lineId ? '返站 ' : '卸完 ') + eta(t.schedule.end) + '</div></div>' +
-        '<div class="cars">' + carsHtml(s, haul) + '</div>' +
+        consist(t.schedule.model,tl.cars,haul) +
         '<div class="state">' + stateHtml(s) + '</div>' +
         '<div class="bar">' + operationMarks(t) + '<div class="fill" style="width:' + pct + '%"></div><div class="tick" style="left:' + pct + '%"></div></div>' +
         '<div class="val">' + pct + '%</div></div>';
@@ -897,9 +917,10 @@
         row.querySelector('.tick').style.left = pct;
         row.querySelector('.fill').style.width = pct;
         row.querySelector('.val').textContent = pct;
-        var s = tripStage(t, tl), haul = t.schedule.haul;
-        var cars = row.querySelector('.cars'), chtml = carsHtml(s, haul);
-        if (cars.innerHTML !== chtml) cars.innerHTML = chtml;
+        var s = tripStage(t, tl);
+        updateCars(row,tl.cars,t.schedule.haul);
+        var yardLoad = t.industry && el('yard-load-' + t.id);
+        if (yardLoad) updateCars(yardLoad,tl.cars,t.schedule.haul);
         var state = row.querySelector('.state'), shtml = stateHtml(s);
         if (state.innerHTML !== shtml) state.innerHTML = shtml;
       }
@@ -1199,7 +1220,8 @@
     global.requestAnimationFrame(frame);
   }
 
-  global.UI = { init: init, toast: toast, showStationCard:showStationCard, showStationTip: showStationTip, hideStationTip: hideStationTip,
+  global.UI = { init: init, toast: toast, cargoIcon:cargoIcon, loadPreview:loadPreview,
+    showStationCard:showStationCard, showStationTip: showStationTip, hideStationTip: hideStationTip,
     focusAction: focusAction, revealTarget: revealTarget, resetPanels: resetPanels, focusTask: focusTask, syncPanels: syncPanels };
   init();
 })(window);

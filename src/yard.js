@@ -13,8 +13,29 @@
   function name(k) { return esc(G.station(k).name); }
   function good(k) { return N.cargo[k] || P[k]; }
   function unit(k,n) {
-    return '<span class="yd-unit"><i class="yard-cube" style="background:'+good(k).color+'"></i>'+good(k).name+
+    return '<span class="yd-unit">'+global.UI.cargoIcon(k)+good(k).name+
       (n===undefined?'':' ×'+n)+'</span>';
+  }
+  function facilityIcon(type) {
+    return '<img class="yd-icon" alt="" src="assets/art/icons/'+type+'.png">';
+  }
+  function facilityName(type) {
+    return '<b class="yd-facility">'+facilityIcon(type)+C[type].name+'</b>';
+  }
+  function factoryPicker(active) {
+    return '<div class="yd-factories" role="group" aria-label="查看工厂配方">'+
+      Object.keys(C).filter(function (k) { return C[k].output; }).map(function (k) {
+        return '<button type="button" data-yd="learn '+k+'" aria-pressed="'+(active===k)+'">'+
+          facilityIcon(k)+C[k].name+'</button>';
+      }).join('')+'</div>';
+  }
+  // 预留的仓位不能重复使用。扩容后合并刻度，填充宽度始终按真实件数计算。
+  function capacityBar(cap) {
+    var label='已入库 '+cap.used+'，在途预留 '+cap.pending+'，空余 '+cap.free+' 格';
+    var segments=Math.min(cap.total,16);
+    return '<span class="yd-meter" role="img" aria-label="'+label+'" title="'+label+'" style="--segments:'+segments+'">'+
+      '<span class="yd-used" style="width:'+100*cap.used/cap.total+'%"></span>'+
+      '<span class="yd-pending" style="width:'+100*cap.pending/cap.total+'%"></span></span>';
   }
   function list(o) { return Object.keys(o).map(function (k) { return unit(k,o[k]); }).join(' ＋ '); }
   function detail(c) {
@@ -131,7 +152,7 @@
   function productionFlow(y,p,b) {
     var c=C[p.type], k=c.output, stored=y.bins[k] || 0;
     return '<div class="yd-inputs">'+p.inputs.map(material).join('')+'</div><em>→</em>'+
-      '<div><b>'+c.name+'</b><small>'+(!b?'建造费 '+c.cost:b.paused?'已停产':'昨日产出 '+b.last+' / 日产能 '+I.rate(id,b))+
+      '<div>'+facilityName(p.type)+'<small>'+(!b?'建造费 '+c.cost:b.paused?'已停产':'昨日产出 '+b.last+' / 日产能 '+I.rate(id,b))+
       '</small></div><em>→</em><div>'+unit(k,1)+'<small>库存 '+stored+' 件</small></div><em>→</em>'+
       '<div><b>+'+number(p.local)+'</b><small>本站单件售价</small></div>';
   }
@@ -259,7 +280,7 @@
     el('yd-flow').classList.remove('hidden');
     nextLine=null;
     var label=teaching?'收起':'展开';
-    return '<div class="yd-coach">'+row('<b>工厂教学 · '+C[p.type].name+'</b>',btn('teach',label))+
+    return factoryPicker(p.type)+'<div class="yd-coach">'+row('<b>工厂教学 · '+C[p.type].name+'</b>',btn('teach',label))+
       (teaching?(!b?note('建厂后，每日自动把原料加工成成品。卖出才有收入，钢材和设备也能用来扩建站台。'):'')+
         lesson(y,p,b):'')+'</div>';
   }
@@ -285,7 +306,7 @@
       var c=C[b.type], open=b.id===selection, output=c.output;
       var info=output ? factoryStatus(b) :
         (c.capacity?'仓容 +'+c.capacity*b.level:'装卸 +'+c.handling+' 节/日');
-      var content=row('<b>'+c.name+'</b> <small>Lv.'+b.level+'</small>',btn('pick '+b.id,open?'收起':'管理'))+
+      var content=row(facilityName(b.type)+' <small>Lv.'+b.level+'</small>',btn('pick '+b.id,open?'收起':'管理'))+
         (output?note(detail(c)):'')+note(info);
       if (open) {
         if (output) content+=note('日产能 '+I.rate(id,b)+' 件'+(I.rate(id,b)>b.level?' · 起重机加成 +1':''));
@@ -310,14 +331,16 @@
           var missing=needed(c).filter(function (p) { return !sources(p).length; });
           hint=missing.length?'缺货源 · '+missing.map(function (p) { return good(p).name; }).join('、'):'已有货源';
         }
-        return card(row('<b>'+c.name+'</b> <small>'+c.w+'×'+c.h+'</small>',btn('build '+k,'建造 · '+c.cost,plan && plan.type===k?'yd-gold':''))+
+        return card(row(facilityName(k)+' <small>'+c.w+'×'+c.h+'</small>',btn('build '+k,'建造 · '+c.cost,plan && plan.type===k?'yd-gold':''))+
           note(detail(c))+(hint?note(benefit(c))+row('<small>'+hint+'</small>',btn('learn '+k,'看建厂步骤')):''),plan && plan.type===k);
       }).join('');
   }
   function stock(y,cap) {
     var s=G.station(id), body=card(row('原产区 · '+unit(s.produce),'<b>'+s.stock+' / '+s.stockCap+'</b>')+
       note('每日补充 '+s.rate+' 件，与普通货运共享。加工优先使用调入库存。'));
-    body+='<h3>调入与成品 · '+cap.used+' / '+cap.total+' 格</h3>';
+    body+='<h3>仓容占用 · '+(cap.used+cap.pending)+' / '+cap.total+' 格</h3>'+capacityBar(cap)+
+      '<div class="yd-capacity"><span>已入库 '+cap.used+'</span><span>在途预留 '+cap.pending+
+      '</span><span>空余 '+cap.free+' 格</span></div>';
     if (!cap.used && !cap.pending) body+=note('仓库空闲。工厂产出和班列调入的货物会显示在这里。');
     goods.forEach(function (k) {
       var n=y.bins[k] || 0, pending=cap.transit[k] || 0;
@@ -330,8 +353,9 @@
     return body+'<h3>本站累计销售额　'+number(y.sales)+'</h3>'+note('外销按收货站结算。站内出售即时到账，统一计入当日账本。');
   }
   function lineCard(f) {
-    var out=f.outlet;
+    var out=f.outlet, trip=st.trips.filter(function (t) { return t.lineId===f.id; })[0];
     var html=row('<b>'+f.id+'　'+modes[f.mode]+'</b>', '<small>'+esc(G.fleetById(f.trainId).name)+'</small>')+
+      global.UI.loadPreview(f.loads,trip)+
       note(f.loads.map(function (l) { return name(l.from)+' '+unit(l.cargo,l.units); }).join(' → ')+' → '+name(f.to)+(f.sale?' 外销':' 入库'))+
       (f.mode==='refill'?note('低于 '+f.low+' 件补到 '+f.target+' 件'):'')+
       (out?note(f.hold?'成品留存中':'续运 '+unit(out.cargo,1)+' → '+name(out.to)+(out.sale?' 外销':' 入库')):'')+
@@ -414,7 +438,8 @@
     if (check.ok && out) {
       summary+=' · 续运时 '+Math.round(check.outletRoute.km)+' km，运费 '+check.outletCost;
     }
-    return html+note(summary)+btn('save','确认排班 · 立即调度','yd-wide yd-gold',!check.ok || !trains.length);
+    return html+(check.ok?global.UI.loadPreview(d.loads):'')+note(summary)+
+      btn('save','确认排班 · 立即调度','yd-wide yd-gold',!check.ok || !trains.length);
   }
   function changeDraft(key,value) {
     var a=key.split(' '), k=a[0], d=draft, l=d.loads[a[1]];
@@ -502,8 +527,8 @@
     var shelves=Object.keys(y.bins).filter(function (k) { return y.bins[k]; });
     el('yd-flow').classList.add('hidden');
     el('yd-status').innerHTML=plan?'<span id="yd-location">点选左上角地块放置 · Esc 取消</span>':
-      '<span>原产　'+unit(s.produce,s.stock)+'</span><span>仓库 '+cap.used+'/'+cap.total+
-      (cap.pending?' · 在途 '+cap.pending:'')+'</span><span>装卸 '+y.handled+'/'+cap.handling+'</span>';
+      '<span>原产　'+unit(s.produce,s.stock)+'</span><span class="yd-storage">仓库占用 '+(cap.used+cap.pending)+'/'+cap.total+
+      (cap.pending?' · 含预留 '+cap.pending:'')+capacityBar(cap)+'</span><span>装卸 '+y.handled+'/'+cap.handling+'</span>';
     el('yd-dock').innerHTML='<div class="yd-shelf">'+(shelves.length?shelves.map(function (k) {
       return btn('tab stock',unit(k,y.bins[k]));
     }).join(''):'<small>仓库暂无存货</small>')+'</div><div class="yd-summary">'+
@@ -512,7 +537,7 @@
     var top=reset?0:side.scrollTop;
     if (plan && tab==='work') {
       var c=C[plan.type];
-      side.innerHTML=card('<b>'+c.name+' · '+(plan.rotate?c.h:c.w)+'×'+(plan.rotate?c.w:c.h)+'</b>'+note(detail(c))+
+      side.innerHTML=card(facilityName(plan.type)+' · '+(plan.rotate?c.h:c.w)+'×'+(plan.rotate?c.w:c.h)+note(detail(c))+
         note(plan.bid?'移动免费。':'建造费用 '+number(c.cost))+
         (c.output?note('与起重机共边可增加 1 件日产能。'):'')+btn('cancel','返回生产'));
       top=0;
