@@ -226,7 +226,7 @@
   function pickStation(m) {
     var st = G.state;
     if (!st) return null;
-    var ids = st.discovered.concat(targets, Object.keys(st.building), Object.keys(cityCand)), best = null, bd = 13;
+    var ids = st.discovered.concat(targets, Object.keys(cityCand)), best = null, bd = 13;
     for (var i = 0; i < ids.length; i++) {
       var s = G.station(ids[i]); if (!s) continue;
       var t = project(s.lon, s.lat), d = Math.hypot(t.x - m.x, t.y - m.y);
@@ -424,16 +424,16 @@
     map.fitBounds(bounds,{padding:65,maxZoom:11,duration:440});
   }
   function syncSupply(st) {
-    var guide = !followTripId && st.suggestion, jobs = Object.keys(st.building);
-    var sig = jobs.join(',') + '/' + (guide ? guide.path.join(',') : '');
+    var guide = !followTripId && st.suggestion;
+    var sig = guide ? guide.path.join(',') : '';
     if (sig === supplySig) return;
     supplySig = sig;
-    var features = jobs.map(function (id) { return point(G.station(id),{end:true}); });
+    var features = [];
     if (guide) {
       var route = N.rail.route(guide.path);
       if (route) features.push({type:'Feature',geometry:{type:'LineString',coordinates:route.points},properties:{}});
       guide.path.slice(1).forEach(function (id) {
-        if (!st.building[id]) features.push(point(G.station(id),{end:id === guide.id}));
+        features.push(point(G.station(id),{end:id === guide.id}));
       });
     }
     map.getSource('supply-plan').setData(collection(features));

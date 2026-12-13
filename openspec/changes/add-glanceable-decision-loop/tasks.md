@@ -1,6 +1,6 @@
 # Tasks: add-glanceable-decision-loop
 
-> 前置条件：v1 订单驱动核心已落地；工作区当前含未提交改动（像素图标 + `#station-tip` hover 浮层），**以工作区现状为准，不要按 git HEAD 或旧版 `#station-detail` 实现**（见 `design.md` D0）。
+> 本提案保留原版交互设计。收支、时钟和发车以 [按日运行](../update-daily-rail-simulation/proposal.md) 为准，教学流程见 [普通开局的加工教学](../add-voxel-freight-yards/specs/voxel-freight-yards/spec.md)。
 > 每组按顺序执行；同一组内可并行。全程保持 ES5 风格 IIFE + `window` 单例，`src/game.js` / `data/` / `vendor/` 不改。
 
 ## 1. 骨架与视觉规范（先做，后续各组依赖）
@@ -20,26 +20,26 @@
 
 ## 3. 阶段式侧栏与去重
 - [ ] 3.1 `src/ui.js` 新增 `syncPanels(task)` 与闭包内 `pinned = {}`；按 step 展开主/次面板（step1 `orders`+`dispatch`、step2 `dispatch`+`orders`、step3 `ledger`+`stations`），其余 `.collapsed` + `.panel-body.hidden`，主面板 `.panel-head.current`。
-- [ ] 3.2 `.panel-head` 点击与 `Enter`/`Space` 键盘展开收起，维护 `aria-expanded` 与 pinned；`reset()` / 开局时清空 pinned；确保空格不误触发推进一月。
-- [ ] 3.3 `renderStats()` 顶栏只留 `资金`/`月份`/`本月净利`，其余 3 项与 `#clock`、`#map-sub` 全文移入 `#more-stats` 并在 `renderAll` 同步刷新；`ⓘ 信息` 可展开。
+- [ ] 3.2 `.panel-head` 点击与 `Enter`/`Space` 键盘展开收起，维护 `aria-expanded` 与 pinned；`reset()` / 开局时清空 pinned；确保空格不误触发推进一天。
+- [x] 3.3 `renderStats()` 在顶栏显示资金、经营日和昨日经营净利，`#more-stats` 展示车队、站点与竞争信息，底栏 `#clock` 显示游戏时刻。
 - [ ] 3.4 `#fleet` 收成一行「在途 N 列 · 管理 ⌄」，展开后保留 `data-follow` / `data-cancel`；`renderTimeline()` / `updateTicks()` 不改，`#timeline-rows` 为唯一进度视图。
-- [ ] 3.5 `#auto` 切换时加/去 `.running` 状态并改文案「■ 停止自动」；`reset()` 的计时器清理与 `hideStationTip()` 保持。
+- [x] 3.5 `#auto` 按 `state.running` 切换暂停和继续，`#speed` 切换倍率。重置后时钟停止并清除站点浮层。
 - [ ] 3.6 `#viewport-hint` 在 `innerWidth < 1000` 时显示并在 `resize` 更新；不动 `min-width:960px` 与 `overflow:hidden`。
 
 ## 4. 地图自解释
 - [ ] 4.1 `src/ui.js` 的 `bind()` 增加 `#legend-toggle` 切换 `.legend.open`，展开状态存闭包；首次开局由教程第 1 步自动展开一次，之后服从玩家选择。
-- [ ] 4.2 `showStationTip(id,x,y)` 文案自然语言化：图标 + `N.cargo[id].name`、`库存 X/Y · 每月 +Z`、`需 {货种} ×{qty} · 剩 N 月 · +{reward}`（≤0 → 「本月到期」）、`tip-foot` 价签带 `+`；`M5` / 裸数字 / `short` 不得作为唯一信息。
+- [x] 4.2 `showStationTip()` 显示货种全名、库存、每日补给、需求数量、报酬与剩余天数，当天截止显示「今日到期」。
 - [ ] 4.3 保持 `tipId` 缓存、边界裁剪、`pointer-events:none`、`.hidden` 切换与 `hideStationTip()`；**不修改** `src/map.js` 的 `mousemove/mouseout/click` 调用点、`#overlay` 属性、`stations()` LOD、`used[key]` 避让、`badge()`、`filterHit()`、`setFilter()`。
 - [ ] 4.4 `ⓘ 信息` 与 `? 图例` 的文案分工核对：6 项图例语义仍与 `badge()` / `stations()` 一致，`map-hint` 与 `#timetable-hint` 短句不重复。
 
 ## 5. 决策可读性
-- [ ] 5.1 `renderDemandBoard()` 加 `.orders-head` 表头；`title` 带完整货种名；`M{due}` → `剩 N 月` / 「本月到期」；报酬加 `+`；`.urgent` 加 3px 左侧色条；条数与截止月排序不变。
+- [x] 5.1 `renderDemandBoard()` 显示货种、目的地、报酬和期限，到期订单用红色左边框提示。我方优先展示可发车或可续单的需求，对手站需求按截止日排序。
 - [ ] 5.2 `renderDispatch()` 的 `#estimate` 改「`.est-verdict` 结论行 + `.est-detail` 可折叠明细」；明细默认收起，点「明细 ⌄」展开，6 行数值与改造前一致。
 - [ ] 5.3 `e.reason` 在 `!e.valid && e.reason && st.draft.orderIds.length` 时无条件可见，并同步 `#launch-btn.title` 与新增 `#launch-reason`（`index.html` 补节点）；`launch-btn.disabled` 与「确认发车（成本 X）」保留。
 - [ ] 5.4 三处空态（`#draft-orders`、`#estimate`、`.timeline-rows`）改为带 `data-focus-target` 的可点引导，复用 2.4 的滚动 + 高亮；不产生状态变化与 toast。
 
 ## 6. 反馈、开局屏与教程
-- [ ] 6.1 `renderAll()` 内用闭包 `lastMonth` 比较 `st.month`，月度变化时写 `#fb-last`「上月净利 +X · 交付 N 笔 · 维护 -Y」并临时展开 `ledger` 面板；不新增模态/定时器，自动运行时自然覆盖。
+- [x] 6.1 `renderAll()` 用 `lastDay` 和 `st.day` 判断是否跨日。日结后 `#fb-last` 显示昨日净利、交付笔数或工业销售额及维护费，临时展开账本。
 - [ ] 6.2 `bind()` 内为 `data-cancel` 与 `#reset` 加 `window.confirm(...)`（明确后果，取消直接 return）；保留 `G.cancelTrip()` / `G.reset()` 原行为与计时器清理。
 - [ ] 6.3 `document.keydown` 加快捷键：`空格` = `G.advance()`（排除输入/选择/按钮/`.panel-head`/`.tabs` 焦点与模态开局屏）、`Esc` 逐层关闭图例 / 信息折叠 / 教程；仅实际处理时 `preventDefault()`。
 - [ ] 6.4 `src/tutorial.js` 的 `renderBaseCards()` 默认预选（IP 推荐可用优先，否则第一张预设卡）、`#start-btn` 默认可用并显示基地名、卡片只留 `b.lines[1]` 一条差异点、选中后 `#start-info` 展示完整加成；`#start-help` 折叠可展开；`begin()` / `initIpBase()` / `initSearch()` / `?base=` 路径不变。
@@ -48,7 +48,8 @@
 
 ## 7. 验证与回归
 - [ ] 7.1 对照 `specs/` 下 5 份 delta spec 的每个 Scenario 逐条自测（`focus-task-guide` / `progressive-panels` / `self-explaining-map` / `decision-readability` / `feedback-and-onboarding`），并核对 `design.md` D1–D12 的不变量。
-- [ ] 7.2 可用性验收：1600×900 下打开 `http://127.0.0.1:5199/`，不看教程也能在 30 秒内完成「接一条需求 → 发车 → 推进一月」；主界面同屏 `.primary` 恒为 1 个；地图左上角无叠字；hover 任一已解锁站的浮层不依赖图例即可读懂。
-- [ ] 7.3 回归 v1：需求生成/到期/交付、装载分配与 `buildPlan()` 的全部 `reason`、列车等级车厢数、站点解锁与 `byDirection()`、`?base=&z=&lng=&lat=`、`reset()`、教程重看/跳过、`auto` 自动运行 1600ms、`GameMap.setFilter()`、站点 hover/点击/列车跟随、`#station-tip` 边界定位、MapLibre 底图与 LOD/网格避让、`renderTimeline()` + `updateTicks()`。
-- [ ] 7.4 长跑 30 月自动运行：无异常、无定时器堆积、无面板状态错乱、无徽标重叠、顶栏与 `#more-stats` 数值一致；确认全库无 `Math.random`，同开局同操作序列结果一致。
+- [ ] 7.2 可用性验收：1600×900 下打开 `http://127.0.0.1:5199/`，不看教程也能在 30 秒内完成「接一条需求 → 发车 → 推进一天」；主界面同屏 `.primary` 恒为 1 个；地图左上角无叠字；hover 任一已解锁站的浮层不依赖图例即可读懂。
+- [ ] 7.3 回归 v1：需求生成/到期/交付、装载分配与 `buildPlan()` 的全部 `reason`、列车等级车厢数、站点解锁与 `byDirection()`、`?base=&z=&lng=&lat=`、`reset()`、教程重看/跳过、`#auto` 暂停与继续、倍速运行和快进至次日、`GameMap.setFilter()`、站点 hover/点击/列车跟随、`#station-tip` 边界定位、MapLibre 底图与 LOD/网格避让、`renderTimeline()` + `updateTicks()`。
+- [ ] 7.4 在 Chrome 中长跑 30 天，检查自动运行时的定时器、内存、面板状态和徽标避让，核对顶栏与 `#more-stats` 数值。无运输任务时按规则续单或恢复走时。确定性由 `scripts/test-territory.mjs` 和 `scripts/test-timetable.mjs` 另外验证。
+  - 已在镇江十站开局用 `Game.tick(1440)` 逐日推进 30 天，确认 30 份账本的期末现金与当时资金一致，第 31 天顶栏与信息面板日期相符。尚未完成长时间实际播放的内存与定时器检查。
 - [ ] 7.5 确认 `src/game.js`、`data/`、`vendor/` 未被修改；无新增依赖/构建步骤；`read_lints` 无新增错误；`git diff` 只涉及 `index.html`、`style.css`、`src/ui.js`、`src/tutorial.js` 与本 change 的 `openspec/` 文档。

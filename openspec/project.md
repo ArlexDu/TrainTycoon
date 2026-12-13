@@ -36,9 +36,16 @@
 - 第 60 日或任一方控制 60 座枢纽的当日结算后结束，按净资产、站点数、累计利润排名。运行 `node scripts/test-rail.mjs`、`node scripts/test-territory.mjs`、`node scripts/test-operations.mjs`、`node scripts/test-industry.mjs` 和 `node scripts/test-timetable.mjs` 验证。
 - 渲染层只读状态，`Game.emit()` 触发被动刷新。
 
-## Authoritative Design Docs
-- `docs/requirements-order-driven.md` 第 1–9 章：订单驱动核心改造（v1）。
-- `docs/requirements-order-driven.md` v2 后期模块：AI 阵营与领土争夺（本提案的设计依据）。
+## 现行规则与验收依据
+经营规则以本页和已落地的 OpenSpec 增量规范为准。同一条要求有多个版本时，按下方依赖顺序应用后续变更。未被修改的要求继续沿用。
+
+- 开局、逐站购站、订单找货与铁路寻路见 [铁路经营](changes/add-railway-operations/specs/railway-operations/spec.md)、[开局规则](changes/add-railway-operations/specs/startup-state/spec.md) 和 [按序寻路](changes/add-railway-operations/specs/railway-routing/spec.md)。
+- 运行时间、区间容量和结算顺序见 [每日经营](changes/update-daily-rail-simulation/specs/economy-and-timeline/spec.md) 与 [派车交付](changes/update-daily-rail-simulation/specs/orders-and-dispatch/spec.md)。区间容量为 4 列加基地加成。满载时等待车次结束，商店不出售区间扩容。
+- 配车与装卸见 [固定线路](changes/update-daily-rail-simulation/specs/fixed-route-dispatch/spec.md)、[站台作业](changes/update-daily-rail-simulation/specs/station-handling/spec.md)、[体素货场](changes/add-voxel-freight-yards/specs/voxel-freight-yards/spec.md) 和 [工业调度](changes/update-daily-rail-simulation/specs/industrial-services/spec.md)。
+- 竞争、交易与租费沿用 [AI 竞争规范](changes/add-ai-territory-contest/specs/)，回合、冷却和租费统计按日计算。
+
+## 历史资料
+[订单驱动需求文档](../docs/requirements-order-driven.md) 保留 v1、v2 的原始设计与数值，供追溯使用。旧版月制、按月走行里程和站点施工等待均已失效。
 
 ## OpenSpec Changes
 依赖顺序：

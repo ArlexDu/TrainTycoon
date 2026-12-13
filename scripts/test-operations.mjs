@@ -46,6 +46,40 @@ function start(mode='standard') {
   G.buyFacility('locomotive');
   return st;
 }
+// 基地加成保留。用单线容量模拟满载，第二列车必须等第一趟结束。
+{
+  G.init('east');
+  assert.equal(G.state.capacity,6);
+  const st = start();
+  assert.equal(st.capacity,4);
+  assert.deepEqual(G.facilityList().map(f=>f.key),['locomotive']);
+  const before = [st.cash,st.fleet.length,st.capacity];
+  G.buyFacility('capacity');
+  assert.deepEqual([st.cash,st.fleet.length,st.capacity],before);
+  st.capacity = 1;
+  G.buyFacility('locomotive');
+  const order = G.demandById('D1');
+  order.qty = 5; order.reward = 1000;
+  G.acceptOrder(order.id);
+  G.dispatch();
+  const first = st.trips[0], section = first.intervals[0];
+  assert.equal(G.usedCapacity(section),1);
+  G.acceptOrder(order.id);
+  const blocked = G.estimate();
+  assert.equal(blocked.valid,false);
+  assert.equal(blocked.capOk,false);
+  assert.match(blocked.reason,/区间已满.*跑完全程/);
+  const cash = st.cash, stock = G.station(south).stock;
+  G.dispatch();
+  assert.equal(st.trips.length,1);
+  assert.equal(st.cash,cash);
+  assert.equal(G.station(south).stock,stock);
+  G.advanceMinutes(first.schedule.end-N.timetable.now(st));
+  assert.equal(G.usedCapacity(section),0);
+  assert.ok(G.estimate().valid);
+  G.dispatch();
+  assert.equal(advance().gross,1000);
+}
 // 购站资金不足时不得创建需求、取得所有权或扩展购买范围。
 {
   G.init('north');
@@ -255,6 +289,12 @@ function play(mode) {
   let contact = 0;
   while (!st.finished) {
     advance();
+    for (const id of st.discovered) {
+      const s = G.station(id);
+      assert.ok(s.demands.length <= 2);
+      assert.equal(new Set(s.demands.map(d => d.cargo)).size,s.demands.length);
+      assert.ok(s.demands.every(d => d.cargo !== s.produce && d.qty > 0 && d.due >= st.day));
+    }
     if (!contact && G.cityCandidates().some(c=>c.owner)) contact = st.day-1;
   }
   assert.equal(st.lines[0].departures,1);
@@ -270,5 +310,7 @@ G.reset();
 assert.equal(G.state.difficulty,'intense');
 assert.equal(G.state.lines.length,0);
 assert.equal(G.state.ledgers.length,0);
-assert.deepEqual(G.state.building,{});
+assert.deepEqual(G.state.cities,[north]);
+assert.equal(G.stationAvailable(south),false);
+assert.ok(G.cityCandidates().some(c=>c.id === south && c.type === 'buy'));
 console.log('即时购站、找货源、净利与现金、自动配车、跨日在途、暂停解散、难度与终局通过');

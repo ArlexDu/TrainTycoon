@@ -33,4 +33,4 @@
 AI 完整派车/订单模拟、共享区间容量的堵线战、竞价拍卖、宣战/联盟/外交、AI 主动升级列车、随机事件、存档、联机。
 
 ## Reference
-详细设计、公式、数值与验收标准见 `docs/requirements-order-driven.md` 的「v2 后期模块：AI 阵营与领土争夺」章节。冲突时以该文档为准。开局规则与核心玩法见 `implement-order-driven-core` 提案及其 `startup-state` spec。
+[初版需求的 v2 后期模块](../../../docs/requirements-order-driven.md) 记录竞争设计的来源。当前交易与租费规则见 [本提案规范](specs/)，日制和开局修订见 [项目上下文](../../project.md)。

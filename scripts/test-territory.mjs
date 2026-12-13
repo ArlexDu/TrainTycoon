@@ -60,7 +60,7 @@ function simulate(base) {
       assert.equal(a.rentDay,0);
       if (!contact && a.cities.some(id => km(id,st.home) <= 300)) contact = st.day - 1;
     }
-    history.push(JSON.stringify([st.ai,st.owner,st.events[0]]));
+    history.push(JSON.stringify([st.ai,st.owner,st.events[0],G.allDemands()]));
   }
   assert.ok(contact && contact <= 40 && bids > 0);
   assert.equal(st.finished.day,st.ledger.day);

@@ -1,46 +1,66 @@
 # Tasks: implement-order-driven-core
 
-> 权威设计见 `docs/requirements-order-driven.md` 第 0–9 章。每组按顺序执行；同一组内可并行。
-> 开局已按下列 1.1–1.4 实现。第 2–7 组为初版清单，包含已替换的实现方案。实际铁路、经营与货场验收记录见 [铁路经营](../add-railway-operations/tasks.md)、[体素货场](../add-voxel-freight-yards/tasks.md) 和 [日内运行](../update-daily-rail-simulation/tasks.md)。
+> 按原编号核对 [现行规则](../../project.md)。勾选项记录已落地的行为，替代说明记录已退出使用的旧方案。验收脚本均从仓库根目录用 Node 运行。
 
 ## 1. 开局规则
-- [x] 1.1 `src/game.js` 的 `initialCities()` 改为只返回基地、`ensureNational()` 不再补圈；`init()` 中 `state.cash = 10000 + buff.cash`、`state.fleet = []`。
-- [x] 1.2 商店新增「购买列车」项与 `locomotivePrice() = 1600 + 600 * fleet.length`，与换代分开；`BASES.buff.cars:1` 改为等值初始资金。
-- [x] 1.3 `cityCandidates()` 开局用 `perDir=1`，已解锁 5 城后放宽到 `perDir=2`。AI 预告目标额外保留。基地保底一条可配对需求，购站后追加该站的需求。
-- [x] 1.4 基地自带 `produce`/`rate`/`stock` 与 1 条初始需求；`index.html` 的 `start-sub`、`BASES[].lines`、`src/tutorial.js` 前几步与图例文案同步。
+- [x] 1.1 `initialCities()` 只返回基地。`ensureNational()` 不补送站点，初始车队为空，资金为 10000 加基地奖励。
+- [x] 1.2 `locomotivePrice()` 按 1600 加已有列车数乘 600 定价，购车和换代分开。
+- [x] 1.3 按铁路邻站和方向推荐可购站点，每方向先选一座，满五站后放宽到两座。额外保留 AI 预告中的可购目标。
+- [x] 1.4 基地首单与可购邻站配对，开通车站后立即追加需求。开局文案与首单教程同步。
+
+[开局修订](../add-railway-operations/specs/startup-state/spec.md) 以一次购站即可发首单取代原来的开局订单数量指标。
 
 ## 2. 数据层
-- [ ] 2.1 `data/network.js` 的 `CARGO` 扩到 4–6 种，加 `icon`、去 `cap/load`，统一 1 节车厢 = 1 单位。
-- [ ] 2.2 `s()` 增加 `rate/stock/stockCap/demands`，站点对象按 `tier` 定 `rate` 与 `stockCap = rate*3`。
-- [ ] 2.3 `registerNational()` 与 `buildFromGtfs()` 同步新字段；保证同圈小站形成顺向货流、基地 150km 圈内存在配对货种。
-- [ ] 2.4 `src/map.js` 顶部补齐每种资源的 `CARGO_VOX` 体素配色。
+- [x] 2.1 `data/network.js` 定义五种基础货物及其图标、颜色和价格。一节车厢装一单位货物。
+- [x] 2.2 `s()`、`registerNational()` 与 `buildFromGtfs()` 均初始化产出、产量、库存、容量与需求。原产库存上限为产量的三倍。
+- [x] 2.3 `seedStarterDemands()` 按实际可购邻站选首单货种。尽头站也能用一座邻站配对，重置恢复原产出。见 `scripts/test-rail.mjs`。
+- [x] 2.4 订单货种与加工品的颜色分别来自 `NETWORK.cargo` 和 `NETWORK.products`，地图车厢读取对应货物颜色。
+
+原来的同圈就近配货由铁路邻接和首单配对取代。独立的 `CARGO_VOX` 色表随地图车厢改用 MapLibre 图层而退出使用。
 
 ## 3. 列车与装载
-- [x] 3.1 删除 `state.cars`、`draft.cars`/`freq`、`fleet[].cars`、`allocatedCars()`、`maxCars()`、`platformMaxCars()`、`maxFreq()`、`clampDraft()` 编组裁剪、两个滑块与「加挂一节车厢」商店项。
-- [x] 3.2 `fleet[]` 改为列车实体 `{id,name,status,tripId,progress,phase}`；车厢数取 `G.train(state.train).haul`。
-- [ ] 3.3 `state.draft` 改为 `{orderIds,trainId,stops,load}`；实现 `assignCars()` 背包分配与 `dispatch()`，`stops` 由 `pathBetween()` 自动补全。
-- [x] 3.4 `intervalsOf`/`usedCapacity` 语义改为同时在途列车占用区间数；`platform` 设施改为影响单站装卸或移除。
+- [x] 3.1 移除编组与班次滑块、单独加挂车厢和旧编组裁剪逻辑。
+- [x] 3.2 车队按列车实体管理。发车时锁定本趟车型、车厢数和时速，换代从下一趟生效。
+- [x] 3.3 `buildPlan()` 按需求、库存和在途量配载，`NETWORK.rail.route()` 按途经站顺序寻路，`dispatch()` 确认发车。
+- [x] 3.4 `usedCapacity()` 按占用区间的车次计数。区间已满时等待在途车次结束，站台扩建影响站内装卸。见 `scripts/test-operations.mjs` 和 `scripts/test-timetable.mjs`。
 
-## 4. 需求与月度闭环
-- [ ] 4.1 实现 `generateDemands()`（确定性、每城 ≤2、货种不重复且不与产出同类、`due`/`reward`）、需求到期与下月预览。
-- [ ] 4.2 重写 `advance()`：产站补库存 → `tickTrains()` 按 `distancePerMonth` 推进 → 逐站装卸与 `deliver()` → 需求到期/生成 → 月末维护费与 `ledger` → `month++` → `emit()`。
-- [ ] 4.3 重写 `economics()` 为出车预估与交付结算共用；`estimate()` 保留给派车面板；`launch()` 改 `dispatch()`，处理 `LAUNCH_FEE`、库存扣减与列车锁定。
-- [x] 4.4 `renderLedger()` 增加交付收入明细；`renderStats` 增加「待满足需求 / 在途列车」。
+## 4. 需求与日结
+- [x] 4.1 `generateDemands()` 按游戏日和站点确定性生成需求。每站最多两条，货种互异且排除本站产出。截止日交付完毕后清理余单并补单。
+- [x] 4.2 `advanceMinutes()` 处理经过站、卸货、返站和日界。`advance()` 快进至次日零点，`closeDay()` 负责加工、补给、订单更新、AI、维护和账本。
+- [x] 4.3 `estimate()` 与派车共用 `buildPlan()`。发车锁定库存、车次与运费，各批货物卸完才入账，部分交付保留余单。
+- [x] 4.4 `renderLedger()` 展示每日收支和逐笔明细，`renderStats()` 展示待满足需求和在途列车数。
+
+[日内运行](../update-daily-rail-simulation/specs/orders-and-dispatch/spec.md) 取代按月推进和固定里程。
+
+- [ ] 4.5 原 4.1 中的下一期订单预览尚未实现。目前需求板只展示已有订单和截止日，AI 的交易预告另行展示。
 
 ## 5. 地图
-- [ ] 5.1 `stations()` 加供需徽标、LOD 三档、筛选器与 `dim` 淡化；`realStationLabels()` 共用网格避让。
-- [ ] 5.2 `hover` 提示简化；`pickStation()` 接详情卡；`map.on('click')` 改为进入派车流程。
-- [ ] 5.3 `trains()` 逐节取 `CARGO_VOX`；`positionOn()` 改单向插值；`syncGameLines()` 随 `G.graph()` 自动适配。
-- [ ] 5.4 新增 `GameMap.setFilter()`；图例与 `map-hint` 更新。
+- [x] 5.1 `badge()` 显示产出方块和需求色点，`filterHit()` 过滤徽标。站名由 MapLibre 按缩放等级和标签碰撞规则显示，精确数量在悬浮提示和详情卡查看。
+- [x] 5.2 点击站点显示详情卡并可选择订单。派车时按点击顺序添加途经站。即时购站后可直接查看已开通站和剩余货源路径。
+- [x] 5.3 `positionOn()`、车厢和跟车镜头使用发车时的铁路轨迹与实际进度。单次派车按计划停靠，固定线路按单折返。
+- [x] 5.4 `GameMap.setFilter()` 支持需求、库存与货种筛选，图例和地图提示说明颜色与交互。
+
+[铁路寻路](../add-railway-operations/specs/railway-routing/spec.md) 与 [固定线路](../update-daily-rail-simulation/specs/fixed-route-dispatch/spec.md) 取代站间直线插值和统一单程假设。
 
 ## 6. UI 与结算面板
-- [ ] 6.1 `index.html` 增加需求板面板、详情卡容器、筛选工具栏、商店列车项；移除两个滑块与相关标签。
-- [ ] 6.2 `src/ui.js` 新增 `renderDemandBoard()`、`renderDispatch()`、`renderStationCard()`；`renderDraft` → 派车面板；删除滑块绑定；`facilityList()` 区分购买列车与换代。
-- [x] 6.3 `renderTimeline()` 改为在途进度/ETA 列表，`updateTicks()` 同步调整。
-- [ ] 6.4 `style.css` 补徽标筛选器、需求板条目、详情卡、装载分配控件样式。
+- [x] 6.1 `index.html` 提供需求板、详情卡、筛选器和购车入口。
+- [x] 6.2 `renderDemandBoard()`、`renderDispatch()`、`renderCard()` 分别展示订单、派车计划和站点详情。购车与车型换代分开处理。
+- [x] 6.3 `renderTimeline()` 和 `updateTicks()` 展示实际车厢、装卸阶段、进度和预计卸完或返站时间。
+- [x] 6.4 `style.css` 覆盖筛选器、需求条目、详情卡和自动装载清单。
 
 ## 7. 教程与验证
-- [ ] 7.1 `src/tutorial.js` 改为「买第一座城 → 买第一台车 → 接需求 → 分配车厢 → 发车 → 交付 → 升级」流程。
-- [ ] 7.2 对照 `specs/` 下五份 delta spec 的场景逐条自测，并对照 `docs/requirements-order-driven.md` 第 7 章的 10 条验收标准。
-- [ ] 7.3 回归：MapLibre 底图、`railPath()` 真实线网走行、按距离解锁、基地选择、`?base=`、`reset()`、月度结算面板。
-- [ ] 7.4 确认全库无 `Math.random`，同开局同操作序列结果一致；`read_lints` 无新增错误。
+- [x] 7.1 普通开局按开站、购车、接单、自动配载、发车、收款和日结推进，再进入 [加工销售教学](../add-voxel-freight-yards/specs/voxel-freight-yards/spec.md)。
+- [x] 7.2 按下表对照初版十项验收标准。Chrome 在镇江开通十站后抽查 Z5、Z8、Z11，Z5 邻近站点光晕会重叠，Z8 与 Z11 可分辨站名。跨场景的视觉检查仍由 [交互验收 7.4](../add-glanceable-decision-loop/tasks.md) 跟踪。
+- [x] 7.3 Chrome 回归 `?base=north`、逐站开通、货源建议缩短及清除、跟车、日结和重置。四座预设基地及尽头站首单由 `scripts/test-rail.mjs` 覆盖。
+- [x] 7.4 检查游戏源码未调用 `Math.random()`。用 `node --check` 校验脚本语法，确定性由 `scripts/test-territory.mjs` 和 `scripts/test-timetable.mjs` 检查。
+
+### 初版验收项对照
+[原需求第 7 章](../../../docs/requirements-order-driven.md) 的编号用于追溯。按现行规则执行以下检查。
+
+| 原编号 | 当前验收内容 | 检查位置 |
+| --- | --- | --- |
+| 1、3 | 供需色点、悬浮数值和缩放避让 | 本清单 5.1、7.2 |
+| 2、4 | 每站需求约束、混装、部分交付、到期与补单 | `scripts/test-operations.mjs` |
+| 5、6 | 在途锁定、逐站装卸、实际时速、换代与并行容量 | `scripts/test-timetable.mjs`、`scripts/test-operations.mjs` |
+| 7、8 | 确定性、重置、真实寻路与页面回归 | 本清单 7.3、7.4 |
+| 9、10 | 单站开局、资金、候选及一次购站配对 | `scripts/test-rail.mjs`、`scripts/test-operations.mjs` |

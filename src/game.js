@@ -446,7 +446,7 @@
     if (!electricOk) { out.valid = false; out.reason = '动车组需要至少 12 个已解锁站点'; }
     else if (TT.dueDay(out.schedule.end) > state.dayLimit) { out.valid = false; out.reason = '赛期内无法跑完全程'; }
     else if (out.lateLoad) { out.valid = false; out.reason = '无法按期卸货'; }
-    else if (!out.capOk) { out.valid = false; out.reason = '区间在途列车已达容量上限，升级复线'; }
+    else if (!out.capOk) { out.valid = false; out.reason = '区间已满，等占用该区间的列车跑完全程后再发车'; }
     else if (state.cash < out.cost) { out.valid = false; out.reason = '资金不足，发车需要 ' + out.cost; }
     else if (out.profit <= 0) { out.valid = false; out.reason = '该趟预计亏损，换个订单组合'; }
     return out;
@@ -617,8 +617,7 @@
     state = {
       base: b,
       difficulty:difficulty === 'close' || difficulty === 'intense' ? difficulty : 'standard',
-      // 地图仍读取施工图层，购站即时生效，图层始终为空。
-      building:{}, lines:[], suggestion:null,
+      lines:[], suggestion:null,
       cash: 10000 + (buff.cash || 0),
       day:1, minute:0, running:false, speed:1, dayStarted:false, completed:[], todayGross:0,
       cities: initialCities(b),
@@ -626,7 +625,6 @@
       citySpent: 0,
       train: 'diesel',
       capacity: 4 + (buff.capacity || 0),
-      capacityUp: 0,
       fleet: [],
       trips: [],
       draft: { orderIds:[], trainId:null, stops:[], load:[] },
@@ -702,7 +700,6 @@
     notify('车辆换代：' + tr.name + ' · 全部列车 ' + tr.haul + ' 节、' + tr.kmh + ' km/h，已出发列车本趟保持原车型');
     emit();
   }
-  // 复线 / 区间容量升级暂不开放，只在列车列表里提供购入列车
   function facilityList() {
     return [
       { key:'locomotive', name:'购入一列列车', desc:'并行订单数 +1 · 现有 ' + state.fleet.length + ' 列', price:locomotivePrice(), enabled:true }
@@ -715,11 +712,8 @@
     if (state.cash < f.price) { notify('资金不足，需要 ' + f.price, true); return; }
     state.cash -= f.price;
     ops.invest(f.name,-f.price);
-    if (key === 'locomotive') {
-      var id = addLocomotive();
-      if (state.draft.orderIds.length && !state.draft.trainId) state.draft.trainId = id;
-    }
-    if (key === 'capacity') { state.capacity++; state.capacityUp++; }
+    var id = addLocomotive();
+    if (state.draft.orderIds.length && !state.draft.trainId) state.draft.trainId = id;
     notify(f.name + ' 完成');
     emit();
   }

@@ -78,8 +78,8 @@
 - MCP 未连接或工具不可用时，退回既有 headless 自测方式，并在结论里说明。
 - 玩家预览仍按「预览方式（硬约定）」用本机 Chrome 打开 `http://127.0.0.1:5199/`；调试用独立实例，避免抢同一个 Chrome profile。
 
-## 权威文档
+## 文档索引
 
-- 项目上下文与实现规则：`openspec/project.md`
-- 订单驱动核心改造需求：`docs/requirements-order-driven.md`
-- 未实现的提案：`openspec/changes/`
+- 现行规则与验收依据见 `openspec/project.md` 及其链接的 OpenSpec 增量规范。
+- `openspec/changes/` 同时保留已落地与待办的提案，各项进度见对应的 `tasks.md`。
+- `docs/requirements-order-driven.md` 仅供追溯初版设计，旧月制条款已由日制规范取代。

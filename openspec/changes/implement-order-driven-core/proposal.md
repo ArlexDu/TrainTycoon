@@ -35,4 +35,4 @@
 AI 阵营、领土归属、买断与租费（属 `add-ai-territory-contest`）；存档、多人、真实时刻表、逐车厢购买与解挂、随机事件、违约罚金、自动调度、货运中转拆拼。
 
 ## Reference
-权威设计、公式、数值与验收标准见 `docs/requirements-order-driven.md` 第 0–9 章（含「开局规则变更」）。冲突时以该文档为准。
+[初版需求第 0–9 章](../../../docs/requirements-order-driven.md) 记录最初设计。现行规则与验收依据见 [项目上下文](../../project.md)。

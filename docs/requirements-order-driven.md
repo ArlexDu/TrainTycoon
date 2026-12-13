@@ -2,7 +2,6 @@
 
 > 本文保留初版需求与原始数值。现行经营规则见 [项目上下文](../openspec/project.md)。[铁路经营](../openspec/changes/add-railway-operations/proposal.md) 规定按序寻路与购站即用，[体素货场](../openspec/changes/add-voxel-freight-yards/proposal.md) 补充工业运输、加工和教学。[按日运行](../openspec/changes/update-daily-rail-simulation/proposal.md) 取代下文的月制、固定每月里程和到站即交付规则。日内按车型时速行驶，卸完到账，日末汇总，固定线路按单往返。
 
-> 交付目的：交给 AI 直接按此文档改造 `c:/Projects/Transport` 工程。
 > 工程现状：纯前端、无构建工具，`window.NETWORK` / `Game` / `GameMap` / `UI` / `Tutorial` 五个 IIFE 全局单例；MapLibre GL + Canvas overlay；`src/game.js` 为经营核心，`src/map.js` 为地图绘制与交互，`data/network.js` 为静态数据层。
 
 ---
