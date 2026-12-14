@@ -47,7 +47,7 @@ assert.equal(G.state.home, id('镇江'));
 assert.equal(N.real.filter(s => rail.point(s.id)).length, Object.keys(geo.stations).length);
 assert.equal(G.searchStations('衡水南')[0].onRail, false);
 
-// 抽站只依赖种子和上批候选。换一批不能改动区域模板或已选中的实际站点。
+// 抽站只依赖种子和上局候选。重新开局不改动区域模板或已选中的实际站点。
 const first = G.startingBases(42);
 assert.deepEqual(first.map(b => b.id),['east','south','west','north']);
 assert.deepEqual(G.startingBases(42),first);

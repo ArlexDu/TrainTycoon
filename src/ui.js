@@ -364,7 +364,6 @@
           r.hubs + '</td><td>' + fmt(r.profit) + '</td></tr>';
       }).join('') + '</tbody></table><p>第 ' + st.dayLimit + ' 日结算后结束。任一方控制 ' +
       st.hubGoal + ' 座枢纽可提前结束。<br>按净资产排名，同分依次比较城数、累计利润。</p>';
-    el('ranking-reset').classList.toggle('hidden', !st.finished);
   }
   function openRank() {
     if (G.state.running) G.setRunning(false);
@@ -448,7 +447,8 @@
     html += '<div class="ms-note">' + esc(N.meta.snapshot) +
       (N.meta.realStations ? ' · 真实站点 ' + N.meta.realStations : '') +
       ' · 已解锁 ' + st.cities.length + '/' + (N.real.length || N.stations.length) + ' 真实站点</div>';
-    el('more-stats').innerHTML = html;
+    el('stats-detail').innerHTML = html;
+    el('tutorial-btn').classList.toggle('hidden',!!st.finished);
     clock(st);
     el('auto').textContent = st.running ? 'Ⅱ 暂停' : '▶ 继续';
     el('auto').classList.toggle('running',st.running);
@@ -760,7 +760,6 @@
   }
   function renderServices(st) {
     if (st.finished) editor = null;
-    el('service-shortcut').textContent = '固定线路 ' + st.lines.length;
     el('service-count').textContent = st.lines.length + ' 条' + (st.freight.length ? ' · 工业 ' + st.freight.length : '');
     el('service-list').innerHTML = st.lines.map(function (l) {
       var name = stationNames([l.from,l.to]);
@@ -793,7 +792,6 @@
       if (b) G.buyCity(b.getAttribute('data-build'));
       else if (e.target.closest('[data-show-path]')) global.GameMap.showSupply(G.state.suggestion.path);
     };
-    el('service-shortcut').onclick = function () { openLines(); };
     el('new-service').onclick = function () { openLines({}); };
     el('save-service').onclick = function () {
       var e = G.estimate(), l = e.load[0];
@@ -1030,7 +1028,6 @@
     el('legend').appendChild(key);
     el('contest-score').onclick = el('contest-rank').onclick = openRank;
     el('ranking-close').onclick = function () { el('standings').classList.add('hidden'); };
-    el('ranking-reset').onclick = function () { el('reset').click(); };
     el('rivals-toggle').onclick = function () {
       var hidden = el('rival-list').classList.toggle('hidden');
       this.setAttribute('aria-expanded', String(!hidden));
@@ -1101,8 +1098,8 @@
       el('fleet').classList.toggle('hidden', !fleetOpen);
       el('fleet-toggle').textContent = '在途 ' + G.state.trips.length + ' 列 · 管理 ' + (fleetOpen ? '⌃' : '⌄');
     };
-    el('reset').onclick = function () {
-      if (!global.confirm('重置会清空全部进度并回到基地选择页，确定继续？')) return;
+    el('ranking-reset').onclick = function () {
+      if (!global.confirm('重新开局会清空本局进度，并重新抽取四座小站。确定继续？')) return;
       showStationCard(null); el('ranking-close').click();
       G.clear(); hideStationTip(); resetPanels(); activeGame = null;
       if (global.Tutorial && global.Tutorial.resetToStart) global.Tutorial.resetToStart();
@@ -1254,6 +1251,6 @@
 
   global.UI = { init: init, toast: toast, cargoIcon:cargoIcon, loadPreview:loadPreview,
     showStationCard:showStationCard, showStationTip: showStationTip, hideStationTip: hideStationTip,
-    focusAction: focusAction, revealTarget: revealTarget, resetPanels: resetPanels, focusTask: focusTask, syncPanels: syncPanels };
+    focusAction: focusAction, openLines: openLines, revealTarget: revealTarget, resetPanels: resetPanels, focusTask: focusTask, syncPanels: syncPanels };
   init();
 })(window);

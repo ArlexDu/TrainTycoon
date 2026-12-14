@@ -1,6 +1,5 @@
 /* 货场的平面操作界面与可旋转积木。 */
-#yard-demo,#open-yard{color:var(--accent);border-color:#9b713a}
-#yard-demo:disabled{opacity:.45}
+#open-yard{color:var(--accent);border-color:#9b713a}
 #yard{position:fixed;inset:0;z-index:150;background:var(--bg);display:flex;flex-direction:column;line-height:1.55}
 #yard.hidden{display:none}
 #yard button,#yard select{color:var(--ink);background:var(--bg2);border:1px solid #3b5673;padding:7px 10px;font:inherit;font-size:12px;font-weight:bold;box-shadow:2px 2px #0b1422;cursor:pointer}

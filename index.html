@@ -10,7 +10,7 @@
 <link rel="stylesheet" href="yard.css">
 </head>
 <body>
-<div id="app">
+<div id="app" inert>
   <header class="topbar">
     <div class="brand">
       <img class="brand-mark" src="assets/art/icons/locomotive.png" alt="">
@@ -44,8 +44,11 @@
     <span class="fb-hint" id="fb-hint"></span>
     <button id="focus-action" class="primary"></button>
     <span class="fb-last" id="fb-last"></span>
-    <button class="mini" id="info-toggle" title="更多状态信息">ⓘ 信息</button>
-    <div id="more-stats" class="more-stats hidden"></div>
+    <button class="mini" id="info-toggle" title="经营信息与新手教学">ⓘ 信息</button>
+    <div id="more-stats" class="more-stats hidden">
+      <div id="stats-detail"></div>
+      <button class="mini" id="tutorial-btn">开启新手教学</button>
+    </div>
     <span id="viewport-hint" class="viewport-hint hidden">建议窗口 ≥1000px 或收起侧栏</span>
   </div>
 
@@ -193,10 +196,7 @@
       <button class="mini" id="auto" title="发车自动走时，暂停时列车和装卸均冻结">▶ 继续</button>
       <button class="mini" id="speed" title="切换时间倍率，1 倍速每秒经过 1 个游戏分钟，可切换 4、16、64 倍速">1×</button>
       <button class="primary" id="advance" title="快进到明天零点，按时间顺序处理所有行程并结算今天">推进一天 ▶</button>
-      <button class="mini" id="service-shortcut">固定线路</button>
-      <button class="mini" id="open-yard" title="建工厂，加工原料，出售成品">▦ 体素货场 · 建厂</button>
-      <button class="mini" id="tutorial-btn">教程</button>
-      <button class="mini" id="reset">重置</button>
+      <button class="mini" id="open-yard" title="建工厂，加工原料，出售成品">▦ 体素货场</button>
       <span class="dim" id="clock"></span>
     </div>
   </footer>
@@ -219,7 +219,7 @@
   <div class="start-box">
     <div class="start-head"><img class="brand-mark" src="assets/art/icons/locomotive.png" alt=""> 选择基地 <span class="ver">开局</span></div>
     <div class="start-sub">从一座小站起家，跟着教学运货、建厂，与 3 家 AI 竞争。 <button class="mini" id="start-help-toggle">说明 ⌄</button></div>
-    <div id="start-help" class="start-help hidden">选择推荐基地或搜索任意车站。开局有 10,000 起步资金，相邻站点买下就能使用，也能继续购买下一站。买车接单后，发车自动走时。卸货到账，日末结算维护。点「AI 对手」里的次日目标可提前布局。借用对手的站点需支付租费，失去的站点可以赎回。赛期最长 60 天，按净资产排名。</div>
+    <div id="start-help" class="start-help hidden">从本局四座小站中选一座作为基地。起步资金 10,000，另有区域加成。买下邻站即可装货，发车后自动走时。卸货到账，日末结算维护。点「AI 对手」里的次日目标可提前布局。借用对手的站点需支付租费，失去的站点可以赎回。赛期最长 60 天，按净资产排名。</div>
     <div class="competition-choice">
       <label for="difficulty">竞争强度</label>
       <select id="difficulty" class="mini">
@@ -229,20 +229,10 @@
       </select>
       <span class="dim" id="difficulty-note"></span>
     </div>
-    <div class="base-heading">
-      <span>东、南、西、北各随机一座小站</span>
-      <button class="mini" id="reroll-bases" disabled>↻ 换一批</button>
-    </div>
-    <div class="base-cards" id="base-cards" aria-live="polite"></div>
-    <div class="base-search-row">
-      <label for="base-search">自选基地</label>
-      <input id="base-search" type="text" placeholder="搜索站名，如富海、镇江" autocomplete="off" disabled>
-      <span class="dim">点击搜索结果直接开局，无区域加成</span>
-    </div>
-    <div id="base-results" class="base-results"></div>
+    <div class="base-heading" id="base-heading">东、南、西、北各随机一座小站，选一座作为基地</div>
+    <div class="base-cards" id="base-cards" role="group" aria-labelledby="base-heading" aria-live="polite"></div>
     <div class="start-foot">
       <span class="dim" id="start-info">正在加载铁路网和站点…</span>
-      <button class="mini" id="yard-demo" disabled>▦ 工业试玩 · 第一炉钢</button>
       <button class="btn-soft" id="start-btn" disabled>开始经营 ▶</button>
     </div>
   </div>

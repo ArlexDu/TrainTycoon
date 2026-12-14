@@ -73,8 +73,8 @@ for (const b of cards.values()) {
 }
 console.log(cards.size+' 个推荐起点通过三档难度的首单、建厂、销售和留存校验。');
 
-// 自选站没有保底。米兰不可达，南仇的首单没有覆盖维护。
-assert.equal(G.searchStations('米兰')[0].nearbyFactory,false);
+// 指定站点仅供调试，没有保底。米兰仍可作为途经站，首厂没有可达货源。
+assert.equal(G.searchStations('米兰')[0].id,station('米兰'));
 assert.equal(deliver(station('米兰')).p.price,Infinity);
 {
   const run=deliver(station('南仇')), {s,I,home}=run;
@@ -166,4 +166,4 @@ assert.equal(deliver(station('米兰')).p.price,Infinity);
   G.advance();
   assert.equal(s.ledger.sales,run.p.local);
 }
-console.log('自选基地、仓容恢复、上下游用料和全队换代通过。');
+console.log('调试基地、仓容恢复、上下游用料和全队换代通过。');

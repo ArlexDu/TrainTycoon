@@ -3,7 +3,7 @@
   'use strict';
   var G=global.Game, N=global.NETWORK, C=N.facilities, V=global.VoxelYard, P=N.products;
   function el(id) { return document.getElementById(id); }
-  var root=el('yard'), demo=el('yard-demo'), st, I, id, tab, selection, plan, draft, angle, zoom, timer;
+  var root=el('yard'), st, I, id, tab, selection, plan, draft, angle, zoom, timer;
   var tabs={work:'生产',build:'建造',lines:'班列',stock:'仓库'};
   var modes={loop:'每日一趟',continuous:'连续往返',once:'单次往返',refill:'按库存补货'};
   var goods=Object.keys(N.cargo).concat(Object.keys(P));
@@ -707,7 +707,7 @@
     var course=global.Tutorial.industry;
     if (G.state) open(course?course.id:G.state.freight.length?G.state.freight[0].to:id);
   };
-  demo.onclick=function () {
+  function startDemo() {
     if (G.state || !N.rail) return;
     try {
       var stationId=N.startIndustryDemo();
@@ -717,14 +717,13 @@
     } catch (err) {
       G.clear(); console.error(err); global.UI.toast('工业试玩加载失败，请从普通基地开始',true);
     }
-  };
+  }
   var params=new URLSearchParams(global.location.search);
   var demoRequested=params.get('industry')==='1';
   var lessonRequested=params.get('yard')==='1' && params.get('base');
   function onChange(state) {
-    demo.disabled=!N.rail;
     if (demoRequested && N.rail && !state) {
-      demoRequested=false; global.setTimeout(function () { demo.click(); },0);
+      demoRequested=false; global.setTimeout(startDemo,0);
     }
     if (!state) return;
     demoRequested=false;

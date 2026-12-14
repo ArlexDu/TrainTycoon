@@ -600,7 +600,7 @@
     return changed;
   }
 
-  // 四个地理范围互斥，中部站点仍可通过搜索开局。
+  // 四个地理范围互斥，其他站点仍可用于派车或调试。
   function startRegion(s) {
     if (s.lon < 105) return 'west';
     if (s.lat >= 39) return 'north';
@@ -610,7 +610,7 @@
   }
   // 用恢复后的产出和实际相邻轨道里程筛选。首厂只需基地和首单货源站。
   function starterSource(s,region) {
-    var found = null, shortest = Infinity, buff = region==='custom' ? {} : base(region).buff;
+    var found = null, shortest = Infinity, buff = base(region).buff;
     s.neighbors.forEach(function (i) {
       var t = N.real[i], km = s.neighborKm[t.id];
       if (km >= shortest || !N.isStarterNeighbor(t,km) || !canExpand(s,t,1) ||
@@ -654,7 +654,7 @@
       if (s.name.indexOf(k) < 0) return;
       out.push({ id:s.id, name:s.name, lon:s.lon, lat:s.lat,
         singleLine:!!s.singleLine, onRail:!!(N.rail && N.rail.point(s.id)),
-        canStart:canStart(s), nearbyFactory:!!starterSource(s,'custom'), importance:s.importance || 0 });
+        importance:s.importance || 0 });
     });
     return out.sort(function (a, b) {
       if ((a.name === k) !== (b.name === k)) return a.name === k ? -1 : 1;
@@ -667,7 +667,7 @@
       desc:'以 ' + s.name + ' 为基地开局，无额外加成。', buff:{},
       lines:['开局：仅 ' + s.name + ' 一座城，其余要买','无额外加成','按距离逐站解锁'] };
   }
-  // 推荐卡直接带入本批抽中的站点和区域加成，站名搜索与调试入口仍按 id 开局。
+  // 普通开局使用本局抽中的站点和区域加成，调试入口可按 id 开局。
   function init(start,difficulty) {
     var b;
     if (start && start.stationId) b = start;

@@ -12,6 +12,7 @@
 
   function begin(base) {
     el('start-screen').classList.add('hidden');
+    el('app').inert = false;
     G.init(base,el('difficulty').value);
     global.GameMap.focusHome();
     if (global.UI && global.UI.resetPanels) global.UI.resetPanels();
@@ -23,28 +24,6 @@
     }
     global.UI.toast('基地已选定：' + G.state.base.name + ' · ' + G.state.base.title);
   }
-  function initSearch() {
-    var input = el('base-search'), out = el('base-results');
-    function render() {
-      var k = input.value.trim();
-      if (!k) { out.innerHTML = ''; return; }
-      if (!N.real.length) { out.innerHTML = '<span class="dim">站点数据加载中…</span>'; return; }
-      var list = G.searchStations(k, 8);
-      out.innerHTML = list.length ? list.map(function (s) {
-        if (!s.onRail) return '<div class="dim">' + esc(s.name) + ' · 暂无可用轨道</div>';
-        if (!s.canStart) return '<div class="dim">' + esc(s.name) + ' · 暂无可解锁的邻站</div>';
-        return '<div class="search-hit" data-station="' + esc(s.id) + '">' + esc(s.name) +
-          (s.singleLine ? '<span class="dim"> 单线小站</span>' : '') +
-          (s.nearbyFactory ? '' : '<span class="dim"> · 建厂可能需远途备料</span>') + '</div>';
-      }).join('') : '<span class="dim">没有匹配的站点</span>';
-    }
-    input.oninput = render;
-    out.onclick = function (e) {
-      var c = e.target.closest('[data-station]');
-      if (c) begin(c.getAttribute('data-station'));
-    };
-  }
-
   function select(id) {
     selected = choices.filter(function (b) { return b.id === id; })[0];
     Array.prototype.forEach.call(el('base-cards').children, function (c) {
@@ -58,15 +37,15 @@
   }
   function renderBaseCards() {
     if (!N.rail || !N.real.length) return;
-    // 只在玩家进入选站页或主动换一批时取种子，对局内的刷新不重新抽站。
+    // 每局只抽一次，切换难度、选择卡片和重绘都沿用本局四站。
     var seed = global.crypto && global.crypto.getRandomValues ?
       global.crypto.getRandomValues(new Uint32Array(1))[0] : Date.now();
     choices = G.startingBases(seed,choices);
-    el('base-search').disabled = false;
-    el('reroll-bases').disabled = !choices.length;
-    if (!choices.length) {
+    if (choices.length !== 4) {
       selected = null;
-      el('start-info').textContent = '没有可推荐的小站，请搜索站名开局';
+      el('base-cards').innerHTML = '';
+      el('start-info').textContent = '未能加载四座起始站，请刷新重试';
+      el('start-btn').textContent = '开始经营 ▶';
       el('start-btn').disabled = true;
       return;
     }
@@ -76,7 +55,7 @@
         '<span class="bc-top"><span class="bc-icon">' + b.icon + '</span>' + esc(b.name) + '</span>' +
         '<span class="bc-desc">' + b.lines[1] + '</span></button>';
     }).join('');
-    select(selected && choices.some(function (b) { return b.id === selected.id; }) ? selected.id : choices[0].id);
+    select(choices[0].id);
   }
 
   function amount(n) { return n.toLocaleString('zh-CN'); }
@@ -107,7 +86,7 @@
     var plan = G.industry.preview(t.id,t.type), c = N.facilities[plan.type];
     if (!isFinite(plan.price) && !isFinite(G.industry.recommend(t.id).price)) {
       return lesson(5,'首单已完成，附近缺少建厂原料',
-        name(t.id)+'暂时找不到完整的备料路线。可以保留本局继续接单，或重置后选推荐小站学习建厂。',
+        name(t.id)+'暂时找不到完整的备料路线。可以继续接单，或从「排名」里重新开局学习建厂。',
         '结束教学，继续经营','#demand-board',close);
     }
     if (!t.entered) {
@@ -170,7 +149,7 @@
     if (!st.draft.orderIds.length && st.lines.length && !st.fleet.some(G.available)) {
       var paused = st.lines.every(function (l) { return l.paused; });
       if (paused) return lesson(3,'固定线路已暂停','完单后选择同站同货种的新单继续往返。暂停期间仍需支付列车维护费。',
-        '查看固定线路','#service-shortcut',function () { el('service-shortcut').click(); });
+        '查看固定线路','#service-list',function () { global.UI.openLines(); });
       return lesson(4,'已交给固定线路','列车按指定需求往返。没发车时，在固定线路里看原因。',
         '推进一天结算','#advance',G.advance);
     }
@@ -303,13 +282,11 @@
   }
 
   function init() {
-    initSearch();
-    el('reroll-bases').onclick = renderBaseCards;
     el('base-cards').onclick = function (e) {
       var card = e.target.closest('[data-base]');
       if (card) select(card.getAttribute('data-base'));
     };
-    el('start-btn').onclick = function () { if (selected) begin(selected); };
+    el('start-btn').onclick = function () { if (!G.state && selected) begin(selected); };
     el('tut-next').onclick = next;
     el('tut-ledger').onclick = function () {
       global.UI.revealTarget('#ledger'); el('ledger').scrollIntoView({block:'nearest'});
@@ -325,9 +302,12 @@
       } else if (G.state.extraLoad) G.acceptOrder(G.state.extraLoad.id);
     };
     el('tut-skip').onclick = close;
-    el('tutorial-btn').onclick = function () { start(); };
+    el('tutorial-btn').onclick = function () {
+      el('more-stats').classList.add('hidden');
+      start();
+    };
     G.onChange(checkProgress);
-    // 调试/分享入口：?base=east 直接以该基地开局
+    // 仅供调试，普通选站页只能从本局四张卡开始。
     var params = new URLSearchParams(global.location.search), auto = params.get('base');
     var modes = {standard:'起步间距约 1,500 km',close:'起步间距约 600 km',intense:'起步间距约 230 km'};
     var difficulty = el('difficulty');
@@ -349,13 +329,12 @@
   // 重置回基地选择页：清空开局浮层之外的临时界面状态
   function resetToStart() {
     close();
+    el('app').inert = true;
     el('start-screen').classList.remove('hidden');
     var lg = el('legend');
     if (lg && lg.classList.contains('open')) el('legend-toggle').click();
     var ms = el('more-stats');
     if (ms) ms.classList.add('hidden');
-    el('base-search').value = '';
-    el('base-search').oninput();
     renderBaseCards();
   }
 
