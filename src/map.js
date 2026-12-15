@@ -1,4 +1,4 @@
-/* 原项目同款地图：MapLibre GL + OpenFreeMap + 全国 GTFS 线网/3250 站点
+/* MapLibre GL + 本地虚构地形 + 全国 GTFS 线网/3250 站点
    经营层（通行权、行程、体素列车与货物）叠在透明 overlay canvas 上 */
 (function (global) {
   'use strict';
@@ -19,44 +19,25 @@
   var BOUNDS = [[73, 18], [135, 54]];
   var OVERVIEW_PADDING = { top: 70, bottom: 58, left: 55, right: 55 };
 
-  // 与 ITrainRoute/WebContent/route-app/rail-map.js 相同的 style
+  // 底图只显示本地生成的丘陵。外部字体服务只提供字形，不加载地理瓦片。
   function mapStyle() {
-    var baseLayer = function (id, type, sourceLayer, paint, extra) {
-      var o = { id: id, type: type, source: 'basemap', 'source-layer': sourceLayer, paint: paint };
-      if (extra) Object.keys(extra).forEach(function (k) { o[k] = extra[k]; });
-      return o;
-    };
-    return {
+    var style = {
       version: 8,
       glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
-      sources: {
-        basemap: {
-          type: 'vector', url: 'https://tiles.openfreemap.org/planet',
-          attribution: '<a href="https://openfreemap.org/">OpenFreeMap</a> © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-        },
-        relief: {
-          type: 'raster', tileSize: 256, maxzoom: 6,
-          tiles: ['https://tiles.openfreemap.org/natural_earth/ne2sr/{z}/{x}/{y}.png']
-        }
-      },
-      layers: [
-        { id:'background', type:'background', paint:{ 'background-color':'#1c3042' } },
-        { id:'relief', type:'raster', source:'relief', paint:{
-          'raster-opacity':0.47, 'raster-saturation':-0.87, 'raster-brightness-max':0.59 } },
-        baseLayer('water','fill','water',{ 'fill-color':'#0c1b32','fill-opacity':0.94 }),
-        baseLayer('nature','fill','landcover',{ 'fill-color':'#223843','fill-opacity':0.35 },{ minzoom:7 }),
-        baseLayer('urban','fill','landuse',{ 'fill-color':'#334352','fill-opacity':0.45 },{ minzoom:8 }),
-        baseLayer('waterways','line','waterway',{ 'line-color':'#42677d','line-opacity':0.5 },{ minzoom:6 }),
-        baseLayer('roads','line','transportation',{
-          'line-color':'#5b6673','line-opacity':0.4,
-          'line-width':['interpolate',['linear'],['zoom'],6,0.45,15,1.7]
-        },{ filter:['match',['get','class'],['motorway','trunk','primary','secondary'],true,false] }),
-        baseLayer('basemap-rail','line','transportation',{
-          'line-color':'#8297ab','line-opacity':0.65,
-          'line-width':['interpolate',['linear'],['zoom'],5,0.6,14,1.8]
-        },{ filter:['==',['get','class'],'rail'] })
-      ]
+      sources: {},
+      layers: [{ id:'background', type:'background', paint:{ 'background-color':'#182c3d' } }]
     };
+    if (!global.createImageBitmap || !N.terrainTile) return style;
+    ml.addProtocol('tycoon', function (request) {
+      var parts = request.url.split('/');
+      var pixels = N.terrainTile(+parts[3], +parts[4], +parts[5]);
+      return global.createImageBitmap(new ImageData(pixels,256,256)).then(function (image) {
+        return { data:image };
+      });
+    });
+    style.sources.hills = { type:'raster', tileSize:256, maxzoom:14, tiles:['tycoon://hills/{z}/{x}/{y}'] };
+    style.layers.push({ id:'hills', type:'raster', source:'hills' });
+    return style;
   }
   function collection(features) { return { type:'FeatureCollection', features:features || [] }; }
   function project(lon, lat) { return map.project([lon, lat]); }

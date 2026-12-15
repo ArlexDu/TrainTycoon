@@ -5,17 +5,18 @@
 
 ## Tech Stack
 - 纯前端、无构建工具、无 npm 依赖；ES5 风格 IIFE + `window` 全局单例。
-- MapLibre GL JS（本地 `vendor/`）与 OpenFreeMap 矢量底图显示铁路、领地、站名和列车。Canvas 2D overlay 保留玩家站点标记。
+- MapLibre GL JS（本地 `vendor/`）显示虚构地形、铁路、领地、站名和列车。Canvas 2D overlay 保留玩家站点标记。OpenFreeMap 仅提供字形。
 - `serve.mjs` 为 Node 原生静态服务器，端口 5199；入口 `index.html`。
 - 数据：`data/network.js`（`window.NETWORK`）、`data/national/index.json`、`data/national/network.json`。
 
 ## Global Singletons & Load Order
 造化平台先加载 `vendor/zaohua-platform-sdk.js` 和 `src/platform.js`，上报加载状态并注册暂停与恢复回调。平台暂停期间，`UI` 停止调用 `Game.tick`。恢复后沿用玩家原先的运行状态。本机 Chrome 可独立运行，造化上传包和验证记录保留在本地。
 
-`NETWORK` → `src/rail.js`、`src/territory.js`、`src/operations.js`、`src/industry.js`、`src/timetable.js`（挂载到 `NETWORK`）→ `Game`（`src/game.js`，经营核心 + `onChange/emit` 观察者）→ `GameMap`（`src/map.js`）→ `UI`（`src/ui.js`）→ `Tutorial`（`src/tutorial.js`）。
+`NETWORK` → `src/rail.js`、`src/territory.js`、`src/operations.js`、`src/industry.js`、`src/timetable.js`（挂载到 `NETWORK`）→ `Game`（`src/game.js`，经营核心 + `onChange/emit` 观察者）→ `src/terrain.js` → `GameMap`（`src/map.js`）→ `UI`（`src/ui.js`）→ `Tutorial`（`src/tutorial.js`）。
 `src/voxel-yard.js` 和 `src/yard.js` 在教学模块之后加载。货场、`UI.renderAll` 和 `Tutorial.checkProgress` 订阅 `Game.onChange`；状态在 `Game.init(base)` 后才创建。
 
 ## Domain Conventions
+- `NETWORK.terrainTile` 在本地按瓦片坐标生成虚构丘陵与等高线。地图不请求真实地形、水系、道路或城区瓦片。缺少 `createImageBitmap` 时使用纯色背景。地形只用于显示，不参与里程或运价计算。
 - 地图、开局、订单、货场和途经站搜索统一使用车站的虚构名 `name`。同一快照中每站名字唯一，重开不变。`sourceName` 保留原名，供内部匹配预设基地、枢纽和工业试玩路线使用。站点 ID、坐标与铁路几何沿用原数据。
 - 每天 1440 游戏分钟。发车自动走时，默认 1 秒对应 1 分钟，可切换 4×、16×、64×。暂停与隐藏标签页停止计时。`Game.tick(seconds)` 和 `Game.advance()` 共用 `advanceMinutes`，后者处理当日剩余时间至次日零点。
 - `NETWORK.timetable.schedule` 冻结实际路线、车型、装卸批次和站台时段。内燃、电力、动车组各按 80、108、148 km/h 运行。每批准备 3 分钟，每节按货种耗时 3–8 分钟，起重机降低每节耗时。加建站台支持并行。装卸不改变里程，经过站不停车，卸完该批才入库或到账。在途换代从下一趟起生效。
