@@ -519,8 +519,8 @@
     if (!N.rail || G.state) return;
     G.init('north','standard');
     function buy(label) {
-      var c = G.cityCandidates().filter(function (x) { return x.name === label; })[0];
-      if (!c || !G.buyCity(c.id)) throw new Error('教学路线缺少 '+label);
+      var c = G.cityCandidates().filter(function (x) { return G.station(x.id).sourceName === label; })[0];
+      if (!c || !G.buyCity(c.id)) throw new Error('工业试玩路线缺少可购邻站');
       ids[label] = c.id;
     }
     G.buyFacility('locomotive');

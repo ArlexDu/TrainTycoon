@@ -8,7 +8,7 @@ for (const file of ['data/network','src/rail','src/territory','src/operations','
 const G = window.Game, N = window.NETWORK;
 const read = name => JSON.parse(readFileSync(new URL('../data/national/' + name,import.meta.url)));
 N.registerNational(read('index.json'),read('network.json'));
-const id = name => N.real.find(s => s.name === name).id;
+const id = name => N.real.find(s => s.sourceName === name).id;
 const south = id('齐齐哈尔南'), north = id('齐齐哈尔');
 
 function advance() {
@@ -175,7 +175,7 @@ function start(mode='standard') {
   assert.equal(ledger.dispatch,26);
   G.acceptOrder('D3');
   const g = st.suggestion;
-  assert.deepEqual(g.path.map(i => G.station(i).name),['齐齐哈尔','高头','冯屯','塔哈']);
+  assert.deepEqual(g.path,['齐齐哈尔','高头','冯屯','塔哈'].map(id));
   assert.equal(g.km,30);
   assert.equal(g.price,800);
   assert.ok(g.before < 0 && g.profit > 0 && !g.late);

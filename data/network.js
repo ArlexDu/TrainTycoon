@@ -26,7 +26,7 @@
   // s(id, 名称, 经度, 纬度, 等级 1枢纽/2一般/3小站, 产出, 需求)
   function s(id, name, lon, lat, tier, produce) {
     var rate = rateForTier(tier);
-    return { id: id, name: name, lon: lon, lat: lat, tier: tier, produce: produce,
+    return { id: id, sourceName: name, lon: lon, lat: lat, tier: tier, produce: produce,
       rate: rate, stock: rate * 3, stockCap: rate * 3, demands: [] };
   }
   var CO = 'coal', EL = 'electronics';
@@ -108,43 +108,79 @@
   // 开局基地：东 / 南 / 西 / 北 四座小城，单站起步，按基地提供经营加成
   var BASES = [
     {
-      id:'east', name:'镇江', title:'东部小城', icon:'▣', lon:119.43, lat:32.20,
-      desc:'从华东水乡起步，周边市镇密集、短途订单多。区间容量宽裕，适合多单并行。',
+      id:'east', sourceName:'镇江', name:'星帆渡', title:'东部小城', icon:'▣', lon:119.43, lat:32.20,
+      desc:'从东部水乡起步，周边市镇密集、短途订单多。区间容量宽裕，适合多单并行。',
       buff:{ capacity:2, corridorDiscount:0.90 },
-      lines:['开局：仅 镇江 一座城，其余要买','区间容量 +2','站点解锁 9 折']
+      lines:['开局仅有一站','区间容量 +2','站点解锁 9 折']
     },
     {
-      id:'south', name:'衡阳', title:'南部小城', icon:'▤', lon:112.63, lat:26.89,
-      desc:'从湘南起步，电子产业集中，短途高值订单最容易起步。',
+      id:'south', sourceName:'衡阳', name:'萤灯湾', title:'南部小城', icon:'▤', lon:112.63, lat:26.89,
+      desc:'从南部起步，电子产业集中，短途高值订单最容易起步。',
       buff:{ cargo:{ electronics:1.30 }, cash:1500 },
-      lines:['开局：仅 衡阳 一座城，其余要买','电子产品收益 +30%','初始资金 +1,500']
+      lines:['开局仅有一站','电子产品收益 +30%','初始资金 +1,500']
     },
     {
-      id:'west', name:'宝鸡', title:'西部小城', icon:'▥', lon:107.15, lat:34.37,
-      desc:'从关中西部起步，牵引成本更低且启动资金充裕，适合向外围长线扩张。',
+      id:'west', sourceName:'宝鸡', name:'铜羽关', title:'西部小城', icon:'▥', lon:107.15, lat:34.37,
+      desc:'从西部起步，牵引成本更低且启动资金充裕，适合向外围长线扩张。',
       buff:{ cost:0.85, cash:1200 },
-      lines:['开局：仅 宝鸡 一座城，其余要买','里程牵引成本 −15%','初始资金 +1,200']
+      lines:['开局仅有一站','里程牵引成本 −15%','初始资金 +1,200']
     },
     {
-      id:'north', name:'齐齐哈尔', title:'北部小城', icon:'▦', lon:123.99, lat:47.34,
-      desc:'从东北北部起步，扩张成本更低，煤炭货流有加成，适合大宗慢线。',
+      id:'north', sourceName:'齐齐哈尔', name:'霜鲸岭', title:'北部小城', icon:'▦', lon:123.99, lat:47.34,
+      desc:'从北部起步，扩张成本更低，煤炭货流有加成，适合大宗慢线。',
       buff:{ corridorDiscount:0.80, cargo:{ coal:1.20 } },
-      lines:['开局：仅 齐齐哈尔 一座城，其余要买','站点解锁 8 折','煤炭收益 +20%']
+      lines:['开局仅有一站','站点解锁 8 折','煤炭收益 +20%']
     }
   ];
 
-  // 对手按实际站名匹配，坐标用于辨认同名站。阵营颜色在分配席位时固定。
+  // 对手按快照原名匹配，铁路公司以本局基地的虚构站名命名。
   var AI_BASES = [
-    ['liao','锦州','辽西铁路',121.14,41.12], ['song','双城堡','松江铁路',126.29,45.39],
-    ['hexi','武威','河西铁路',102.62,37.90], ['shu','遂宁','蜀中铁路',105.54,30.55],
-    ['yue','韶关东','粤北铁路',113.60,24.80], ['gan','赣州','赣南铁路',114.96,25.82],
-    ['jin','大同','晋北铁路',113.30,40.12], ['gui','贵港','西江铁路',109.61,23.10],
-    ['lu','胶州北','胶东铁路',120.05,36.40], ['min','三明北','闽中铁路',117.80,26.38],
-    ['dian','玉溪','滇中铁路',102.51,24.34], ['jiang','盐城','沿海铁路',120.18,33.37],
-    ['meng','包头东','草原铁路',110.02,40.57], ['mu','牡丹江','镜泊铁路',129.61,44.59],
-    ['long','天水南','陇东铁路',105.85,34.55], ['xiang','襄阳','汉江铁路',112.15,32.06],
-    ['qihe','齐河','鲁北铁路',116.86,36.84]
-  ].map(function (r) { return { id:r[0], name:r[1], title:r[2], lon:r[3], lat:r[4] }; });
+    ['liao','锦州',121.14,41.12], ['song','双城堡',126.29,45.39],
+    ['hexi','武威',102.62,37.90], ['shu','遂宁',105.54,30.55],
+    ['yue','韶关东',113.60,24.80], ['gan','赣州',114.96,25.82],
+    ['jin','大同',113.30,40.12], ['gui','贵港',109.61,23.10],
+    ['lu','胶州北',120.05,36.40], ['min','三明北',117.80,26.38],
+    ['dian','玉溪',102.51,24.34], ['jiang','盐城',120.18,33.37],
+    ['meng','包头东',110.02,40.57], ['mu','牡丹江',129.61,44.59],
+    ['long','天水南',105.85,34.55], ['xiang','襄阳',112.15,32.06],
+    ['qihe','齐河',116.86,36.84]
+  ].map(function (r) { return { id:r[0], sourceName:r[1], lon:r[2], lat:r[3] }; });
+
+  // name 只用于显示和搜索。用电报码分配三字站名，避开快照原名及已分配的名字。
+  function nameStations(stations) {
+    var first = '星霜暮晨云雾雪风月晓晴夜霞雨岚墨幻碧绯银铜紫青苍赤白金浅玉蓝虹烟寒暖玄瑶锦幽灵流夕';
+    var middle = '帆鲸铃羽灯鹿鹤萤鸢鸥雀狐燕蝶鲤鹭桐杉松梨枫槐竹藤苔麦泉砂笛弦钟舟螺贝鹰雁樱棠葵叶梅杏鹊';
+    var last = '渡湾关岭港驿谷岗原川桥溪浦坡台坪寨堡亭坞津洲潭湖滩屿岬崖峰隘丘涧';
+    var count = first.length * middle.length * last.length;
+    var taken = Object.create(null), preset = Object.create(null);
+    stations.forEach(function (s) { taken[s.sourceName] = true; });
+    BASES.forEach(function (b) {
+      preset[b.sourceName] = b.name;
+      taken[b.name] = true;
+    });
+    stations.forEach(function (s) {
+      // 同名的多条记录中，只有开局匹配的第一站使用预设名。
+      if (preset[s.sourceName]) {
+        s.name = preset[s.sourceName];
+        delete preset[s.sourceName];
+        return;
+      }
+      var key = s.code || s.id, hash = 0;
+      for (var i = 0; i < key.length; i++) hash = Math.imul(hash, 31) + key.charCodeAt(i);
+      var start = (Math.imul(hash, 2654435761) >>> 0) % count;
+      for (var n = 0; n < count; n++) {
+        var k = (start + n) % count;
+        var name = first[k % first.length] + middle[Math.floor(k / first.length) % middle.length] +
+          last[Math.floor(k / (first.length * middle.length))];
+        if (taken[name] || taken[name.slice(0,2)] || taken[name.slice(1)]) continue;
+        taken[name] = true;
+        s.name = name;
+        return;
+      }
+      throw new Error('可用虚构站名不足');
+    });
+  }
+  nameStations(STATIONS);
 
   // 全国 GTFS 真实站点：作为按距离解锁/经营的小站点
   // 货流按最近枢纽继承并交错翻转，让同一圈小站点之间也能形成顺向货流
@@ -178,7 +214,7 @@
       });
       var tier = tierOf[i], rate = rateForTier(tier);
       var neighborKm = rail ? rail.nextStations('g' + i) : {};
-      var st = { id:'g' + i, name:String(r[0]), lon:lon, lat:lat, tier:tier,
+      var st = { id:'g' + i, code:String(r[3] || ''), sourceName:String(r[0]), lon:lon, lat:lat, tier:tier,
         produce:CARGO_IDS[(i + bestIdx) % CARGO_IDS.length],
         rate:rate, stock:rate * 3, stockCap:rate * 3, demands:[],
         hub:best.id, idx:i, real:true, importance:trips[i], owner:null,
@@ -188,6 +224,7 @@
       st.defaultProduce = st.produce;
       REAL.push(st); realById[st.id] = st;
     });
+    nameStations(REAL);
     return REAL;
   }
 
@@ -197,12 +234,13 @@
     var stations = (parsed.stops || []).map(function (r, i) {
       var rate = rateForTier(2);
       return {
-        id: String(r.stop_id), name: String(r.stop_name),
+        id: String(r.stop_id), sourceName: String(r.stop_name),
         lon: Number(r.stop_lon), lat: Number(r.stop_lat),
         tier: 2, produce: CARGO_IDS[i % CARGO_IDS.length],
         rate: rate, stock: rate * 3, stockCap: rate * 3, demands: []
       };
     });
+    nameStations(stations);
     var corridors = (parsed.trips || []).map(function (t, i) {
       return { id: 'trip_' + i, name: String(t.id), stops: t.stop_ids.map(String), price: 0, electric: false };
     });

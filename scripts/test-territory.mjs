@@ -13,7 +13,7 @@ await import('../src/game.js');
 const N = window.NETWORK, G = window.Game;
 const read = name => JSON.parse(readFileSync(new URL('../data/national/' + name, import.meta.url)));
 N.registerNational(read('index.json'), read('network.json'));
-const find = name => N.real.find(s => s.name === name).id;
+const find = name => N.real.find(s => s.sourceName === name).id;
 const xi = find('仙林'), nan = find('南京南');
 
 function km(id1,id2) {

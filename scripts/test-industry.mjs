@@ -20,12 +20,14 @@ for (const t of N.trains) checkIcon('trains/'+t.id+'-engine',160,96);
 
 const read = file => JSON.parse(readFileSync(new URL('../data/national/'+file,import.meta.url)));
 N.registerNational(read('index.json'), read('network.json'));
-const id = name => N.real.find(s=>s.name===name).id;
+const id = name => N.real.find(s=>s.sourceName===name).id;
 const south=id('齐齐哈尔南'), ore=id('江桥'), coal=id('汤池'), home=id('齐齐哈尔');
 function check(result) { assert.ok(result.ok,result.reason); }
 function demo() {
   G.clear();
   const to=N.startIndustryDemo(), st=G.state, I=G.industry;
+  assert.equal(to,id('榆树屯'));
+  assert.equal(G.searchStations(G.station(to).name)[0].id,to);
   assert.equal(st.day,3);
   assert.equal(st.cash,4448);
   assert.equal(st.freight.length,1);

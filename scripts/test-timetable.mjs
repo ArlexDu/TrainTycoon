@@ -8,7 +8,7 @@ for (const file of ['data/network','src/rail','src/territory','src/operations','
 const G = Game, N = NETWORK, T = N.timetable;
 const read = name => JSON.parse(readFileSync(new URL('../data/national/'+name,import.meta.url)));
 N.registerNational(read('index.json'),read('network.json'));
-const id = name => N.real.find(s => s.name === name).id;
+const id = name => N.real.find(s => s.sourceName === name).id;
 const from = id('齐齐哈尔南'), to = id('齐齐哈尔');
 function start(qty=5, count=1) {
   G.init('north');

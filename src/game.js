@@ -52,7 +52,7 @@
   function homeStation(b) {
     if (!N.real.length) return null;
     if (b.stationId && N.realById[b.stationId]) return N.realById[b.stationId];
-    var exact = N.real.filter(function (s) { return s.name === b.name; })[0];
+    var exact = N.real.filter(function (s) { return s.sourceName === b.sourceName; })[0];
     if (exact) return exact;
     var center = b.lon !== undefined ? { lon:b.lon, lat:b.lat } : station(b.id);
     if (!center) return null;
@@ -61,7 +61,7 @@
     return best;
   }
   function isHubStation(s) {
-    return N.stations.some(function (h) { return h.name === s.name; });
+    return N.stations.some(function (h) { return h.sourceName === s.sourceName; });
   }
   // GTFS 站点尚未异步载入时，先用最近的演示枢纽兜底，ensureNational() 之后再换掉
   function fallbackCity(b) {

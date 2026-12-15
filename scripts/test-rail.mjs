@@ -42,10 +42,26 @@ assert.deepEqual(G.startingBases(42),[]);
 N.registerNational(feed, geo);
 G.ensureNational();
 const rail = N.rail;
-const id = name => N.real.find(s => s.name === name).id;
+const id = name => N.real.find(s => s.sourceName === name).id;
+const display = name => G.station(id(name)).name;
+// 检查整张路网，包括同名记录和没有匹配到轨道的站点。
+const originalNames = new Set(feed.stations.map(row => row[0]));
+const names = N.real.map(s => s.name);
+assert.equal(new Set(names).size,feed.stations.length);
+for (const s of N.real) {
+  const prefix = s.name.slice(0,2);
+  assert.equal(s.name.length,3);
+  assert.ok(!originalNames.has(s.name) && !originalNames.has(prefix) && !originalNames.has(s.name.slice(1)),s.name);
+  assert.ok(G.searchStations(prefix).some(hit => hit.id === s.id && hit.name === s.name),s.name);
+}
+assert.deepEqual(N.real.map(s => s.sourceName),feed.stations.map(row => row[0]));
+assert.equal(G.state.base.name,G.station(G.state.home).name);
+assert.ok(G.state.ai.every(a => a.name === G.station(a.home).name + '铁路'));
+assert.deepEqual(G.searchStations('镇江'),[]);
+assert.equal(G.searchStations(display('镇江'))[0].id,G.state.home);
 assert.equal(G.state.home, id('镇江'));
 assert.equal(N.real.filter(s => rail.point(s.id)).length, Object.keys(geo.stations).length);
-assert.equal(G.searchStations('衡水南')[0].onRail, false);
+assert.equal(G.searchStations(display('衡水南'))[0].onRail, false);
 
 // 抽站只依赖种子和上局候选。重新开局不改动区域模板或已选中的实际站点。
 const first = G.startingBases(42);
@@ -87,7 +103,7 @@ assert.deepEqual(G.startingBases(42),first);
 G.init('north');
 const chain = '齐齐哈尔 齐齐哈尔南 榆树屯 昂昂溪 富拉尔基 虎尔虎拉 龙江 碾子山 成吉思汗 扎兰屯'.split(' ').map(id);
 assert.deepEqual(G.pathBetween(chain[0],chain.at(-1)),chain);
-assert.deepEqual(G.cityCandidates().map(c => c.name).sort(),['高头','齐齐哈尔南'].sort());
+assert.deepEqual(G.cityCandidates().map(c => c.name).sort(),['高头','齐齐哈尔南'].map(display).sort());
 for (let i=1; i<chain.length; i++) {
   const opts = G.cityCandidates(), next = opts.find(c => c.id === chain[i]);
   assert.equal(next?.fromId,chain[i-1]);
@@ -114,7 +130,7 @@ assert.ok(G.cityCandidates().some(c => c.id === id('冯屯')));
 // 大连与唯一邻站大连北的默认产出相同，首单仍应能由一次买站完成。
 const dalian = G.station(id('大连')), original = dalian.produce;
 G.init(dalian.id);
-assert.deepEqual(G.cityCandidates().map(c => c.name),['大连北']);
+assert.deepEqual(G.cityCandidates().map(c => c.name),[display('大连北')]);
 assert.notEqual(dalian.demands[0].cargo,dalian.produce);
 assert.ok(G.buyCity(id('大连北')));
 G.buyFacility('locomotive');
@@ -154,6 +170,8 @@ function checkRoute(stops, route) {
 
 for (const base of N.bases) {
   G.init(base.id);
+  assert.equal(G.state.home,id(base.sourceName));
+  assert.equal(base.name,G.station(G.state.home).name);
   const starter = G.station(G.state.home).demands[0];
   G.buyCity(G.cityCandidates().find(c => c.produce === starter.cargo).id);
   assert.equal(G.state.day,1);
@@ -222,4 +240,8 @@ G.advance();
 assert.equal(G.state.ledger.gross, 0);
 G.advance();
 assert.equal(G.state.ledger.gross, 5000);
-console.log('铁路寻路、逐站扩张、四方随机小站、预设基地及尽头站首单、多站派车、断路与分日交付通过');
+
+// 重新加载同一快照时，站名与是否加载了轨道几何无关。
+N.registerNational(feed);
+assert.deepEqual(N.real.map(s => s.name),names);
+console.log('虚构站名与搜索、铁路寻路、逐站扩张、四方随机小站、预设基地及尽头站首单、多站派车、断路与分日交付通过');

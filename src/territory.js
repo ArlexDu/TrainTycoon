@@ -16,7 +16,7 @@
       N.real.forEach(function (s) {
         if (s.tier === 1 || !N.rail.connected(home.id,s.id)) return;
         var km = rules.geoKm(home,s);
-        if (km >= span && rules.canStart(s)) local.push({ s:s, km:km, base:{title:s.name + '铁路'} });
+        if (km >= span && rules.canStart(s)) local.push({ s:s, km:km });
       });
       local.sort(function (x,y) { return x.km-y.km || byId(x.s,y.s); });
       local.some(function (x) {
@@ -27,8 +27,8 @@
     }
     N.AI_BASES.forEach(function (b) {
       var s = rules.homeStation(b);
-      if (!s || s.name !== b.name || s.id === home.id || s.tier === 1 || !rules.canStart(s)) return;
-      pool.push({ base:b, s:s, km:rules.geoKm(home, s) });
+      if (!s || s.sourceName !== b.sourceName || s.id === home.id || s.tier === 1 || !rules.canStart(s)) return;
+      pool.push({ s:s, km:rules.geoKm(home, s) });
     });
     // 满足间距时选相对紧凑的组合，让对手中期有机会相遇。否则最大化最小间距。
     for (var i = 0; i < pool.length; i++) {
@@ -291,7 +291,7 @@
     claim(st,st.home,0,null);
     if (N.rail && station(st.home).real) {
       chooseBases(station(st.home),rules,st.difficulty).forEach(function (b,i) {
-        var a = { id:'ai' + (i+1), name:b.base.title, color:N.factionColors[i+1], home:b.s.id,
+        var a = { id:'ai' + (i+1), name:b.s.name + '铁路', color:N.factionColors[i+1], home:b.s.id,
           cities:[], fleet:[], cash:10000, citySpent:0, profit:0, takeoverCooldown:0,
           gained:0, income:0, rentDay:0, intent:null, second:null };
         actors[a.id] = a; st.ai.push(a);

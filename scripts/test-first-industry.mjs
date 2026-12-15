@@ -8,7 +8,7 @@ for (const file of ['data/network','src/rail','src/territory','src/operations','
 const G=window.Game, N=window.NETWORK;
 const read=name=>JSON.parse(readFileSync(new URL('../data/national/'+name+'.json',import.meta.url)));
 N.registerNational(read('index'),read('network'));
-const station=name=>N.real.find(s=>s.name===name).id;
+const station=name=>N.real.find(s=>s.sourceName===name).id;
 function check(result) { assert.ok(result.ok,result.reason); }
 function deliver(start,mode) {
   G.init(start,mode);
@@ -74,7 +74,7 @@ for (const b of cards.values()) {
 console.log(cards.size+' 个推荐起点通过三档难度的首单、建厂、销售和留存校验。');
 
 // 指定站点仅供调试，没有保底。米兰仍可作为途经站，首厂没有可达货源。
-assert.equal(G.searchStations('米兰')[0].id,station('米兰'));
+assert.equal(G.searchStations(G.station(station('米兰')).name)[0].id,station('米兰'));
 assert.equal(deliver(station('米兰')).p.price,Infinity);
 {
   const run=deliver(station('南仇')), {s,I,home}=run;

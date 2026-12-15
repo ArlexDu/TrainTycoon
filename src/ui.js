@@ -444,9 +444,7 @@
     }).join('');
     html += '<div class="ms-note">第 ' + dayOf(st) + ' 日 · 基地 ' + esc(st.base.name) + '（' + esc(st.base.title) +
       '）· ' + esc(G.train(st.train).name) + ' · 车队 ' + st.fleet.length + ' 列</div>';
-    html += '<div class="ms-note">' + esc(N.meta.snapshot) +
-      (N.meta.realStations ? ' · 真实站点 ' + N.meta.realStations : '') +
-      ' · 已解锁 ' + st.cities.length + '/' + (N.real.length || N.stations.length) + ' 真实站点</div>';
+    html += '<div class="ms-note">' + esc(N.meta.snapshot) + ' · 铁路线网采用真实数据，站名为虚构</div>';
     el('stats-detail').innerHTML = html;
     el('tutorial-btn').classList.toggle('hidden',!!st.finished);
     clock(st);
